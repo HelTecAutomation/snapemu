@@ -227,7 +227,7 @@ async fn decode_payload(
                     let now = Timestamp::now();
                     let last_data = LastDecodeData::new(decoded_data.data.clone(), now.timestamp_millis() as _);
                     debug!("save last data");
-                    redis.set(last_key, last_data).await?;
+                    let _: () = redis.set(last_key, last_data).await?;
                     let data = DecodeData::new(decoded_data.data, &*MODEL_MAP);
                     if let Some(message) = MqttMessage::new_decode_data(&data, node) {
                         GLOBAL_STATE.mq.publish(message).await?;
@@ -235,7 +235,7 @@ async fn decode_payload(
                     GLOBAL_STATE.tsdb.write_js(data, node.info.device_id).await?;
                     if let Some(status) = decoded_data.status {
                         debug!("change battery status");
-                        redis
+                        let _: () = redis
                             .hset(
                                 node.key.as_str(),
                                 (NodeInfo::battery(), status.battery),

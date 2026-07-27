@@ -208,7 +208,7 @@ impl LoRaNode {
         let active_key = LoRaNode::activate_key(self.info.dev_addr);
         let info: Option<LoRaOTAANodeInfo> = self.conn.get(&active_key).await?;
         if info.is_some() {
-            self.conn.del(active_key).await?;
+            let _: () = self.conn.del(active_key).await?;
         }
         Ok(info)
     }
@@ -362,7 +362,7 @@ impl LoRaNodeManager {
     pub(crate) async fn otaa_active(dev_addr: LoRaAddr) -> DeviceResult {
         let active_key = LoRaNode::activate_key(dev_addr);
         let mut conn = RedisClient::get_client().get_multiplexed_conn().await?;
-        conn.del(active_key).await?;
+        let _: () = conn.del(active_key).await?;
         Ok(())
     }
 
@@ -392,7 +392,7 @@ impl LoRaNodeManager {
         };
         let info_json = serde_json::to_string(&otaa_info)?;
 
-        conn.set(active_key, info_json).await?;
+        let _: () = conn.set(active_key, info_json).await?;
         gw.down_link(resp).await?;
         GLOBAL_STATE.event.lora_node_join_accept(info.dev_addr, &info).await;
         debug!("Join Request");
@@ -405,9 +405,9 @@ impl LoRaNodeManager {
         let dev_addr: Option<LoRaAddr> = conn.get(&key).await?;
         if let Some(dev_addr) = dev_addr {
             let (dev_key, task_key) = LoRaNode::keys(dev_addr);
-            conn.del(dev_key).await?;
-            conn.del(task_key).await?;
-            conn.del(key).await?;
+            let _: () = conn.del(dev_key).await?;
+            let _: () = conn.del(task_key).await?;
+            let _: () = conn.del(key).await?;
         }
         Ok(())
     }
@@ -461,7 +461,7 @@ impl LoRaGate {
         if self.info.version != version {
             let mut conn = RedisClient::get_client().get_multiplexed_conn().await?;
             self.info.version = version;
-            conn.hset(self.key.as_str(), GatewayInfo::version(), version).await?;
+            let _: () = conn.hset(self.key.as_str(), GatewayInfo::version(), version).await?;
         }
         Ok(())
     }
@@ -474,7 +474,7 @@ impl LoRaGate {
         self.down = down;
         let mut conn = RedisClient::get_client().get_multiplexed_conn().await?;
 
-        conn.hset(self.key.as_str(), GatewayInfo::down(), &addr).await?;
+        let _: () = conn.hset(self.key.as_str(), GatewayInfo::down(), &addr).await?;
         Ok(())
     }
     #[instrument(skip(self))]
@@ -482,7 +482,8 @@ impl LoRaGate {
         self.info.tmst = tmst;
         let mut conn = RedisClient::get_client().get_multiplexed_conn().await?;
         let now = Timestamp::now();
-        conn.hset(self.key.as_str(), (GatewayInfo::tmst(), tmst), (GatewayInfo::time(), now))
+        let _: () = conn
+            .hset(self.key.as_str(), (GatewayInfo::tmst(), tmst), (GatewayInfo::time(), now))
             .await?;
         Ok(())
     }

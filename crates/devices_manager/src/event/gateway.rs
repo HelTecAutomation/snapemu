@@ -41,7 +41,8 @@ impl GatewayEvent {
                     ),
                 };
                 let resp = serde_json::to_string(&resp)?;
-                conn.publish(common_define::event::DeviceEvent::KAFKA_TOPIC, resp).await?;
+                let _: () =
+                    conn.publish(common_define::event::DeviceEvent::KAFKA_TOPIC, resp).await?;
                 return Ok(());
             }
             lorawan_bridge::GatewayEventType::PushData(datas) => {
@@ -95,7 +96,9 @@ impl GatewayEvent {
                             },
                         };
                         let resp = serde_json::to_string(&resp)?;
-                        conn.publish(common_define::event::DeviceEvent::KAFKA_TOPIC, resp).await?;
+                        let _: () = conn
+                            .publish(common_define::event::DeviceEvent::KAFKA_TOPIC, resp)
+                            .await?;
                     }
                 }
             }
