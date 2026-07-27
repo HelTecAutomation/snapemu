@@ -309,6 +309,18 @@ impl From<DecodeData> for DbDecodeData {
     }
 }
 
+impl From<&DecodeData> for DbDecodeData {
+    fn from(value: &DecodeData) -> Self {
+        Self(
+            value
+                .data
+                .iter()
+                .map(|it| common_define::decode::DecodeData::new(it.i as u32, it.v.clone()))
+                .collect(),
+        )
+    }
+}
+
 fn js_to_serde_value(data: &rquickjs::Value) -> Option<common_define::decode::Value> {
     if let Some(b) = data.as_bool() {
         return Some(common_define::decode::Value::from(b));
@@ -484,6 +496,9 @@ impl JsManager {
 mod tests {
     use crate::decode::{up_data_decode, JsManager, RawData};
     use crate::man::DecodeManager;
+    use common_define::db::DbDecodeData;
+    use common_define::decode::{LastDecodeData, Value};
+    use redis::{FromRedisValue, ToRedisArgs, Value as RedisValue};
 
     #[test]
     fn test_decode() {
@@ -505,8 +520,18 @@ mod tests {
       { data: data.bytes[1], id: 2, unit: "Temp2", name: "a2"  },
     ]
   }
-}"#;
+        }"#;
         let d = m.decode_with_code(s, RawData::new([1, 2, 3])).unwrap();
-        println!("{d:?}");
+        let last_data = LastDecodeData::new(DbDecodeData::from(&d).0, 42);
+        let args = last_data.to_redis_args();
+        let cached =
+            LastDecodeData::from_redis_value(&RedisValue::BulkString(args[0].clone())).unwrap();
+
+        assert_eq!(cached.t, 42);
+        assert_eq!(cached.v.len(), 2);
+        assert_eq!(cached.v[0].i, 1);
+        assert_eq!(cached.v[0].v, Value::Int(1));
+        assert_eq!(cached.v[1].i, 2);
+        assert_eq!(cached.v[1].v, Value::Int(2));
     }
 }

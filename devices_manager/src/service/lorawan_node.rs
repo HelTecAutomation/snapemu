@@ -4,7 +4,7 @@ use crate::protocol::lora;
 use crate::protocol::lora::payload::LoRaPayload;
 use crate::{decode, DeviceError, DeviceResult, GLOBAL_DEPEND, GLOBAL_DOWNLOAD_RESPONSE, GLOBAL_STATE, MODEL_MAP};
 use common_define::db::{
-    DeviceDataActiveModel, DeviceLoraNodeColumn, DeviceLoraNodeEntity, DevicesEntity,
+    DbDecodeData, DeviceDataActiveModel, DeviceLoraNodeColumn, DeviceLoraNodeEntity, DevicesEntity,
     Eui, LoRaAddr,
 };
 use common_define::decode::LastDecodeData;
@@ -26,7 +26,6 @@ use tracing::instrument;
 use tracing::{debug, error, info, warn};
 use utils::base64::EncodeBase64;
 
-use crate::db::DbDecodeData;
 use crate::decode::{DecodeData, RawData};
 use crate::event::DeviceManagerServer;
 use crate::integration::mqtt::{MqttMessage, MqttRawData};
@@ -205,6 +204,14 @@ async fn decode_payload(
                                 warn!("js return null");
                                 return Ok(());
                             }
+                            let last_key = last_device_data_key(node.info.device_id);
+                            let now = Timestamp::now();
+                            let last_data = LastDecodeData::new(
+                                DbDecodeData::from(&decodedata).0,
+                                now.timestamp_millis() as _,
+                            );
+                            debug!("save last data");
+                            let _: () = redis.set(last_key, last_data).await?;
                             if let Some(message) = MqttMessage::new_decode_data(&decodedata, node) {
                                 GLOBAL_STATE.mq.publish(message).await?;
                             }
