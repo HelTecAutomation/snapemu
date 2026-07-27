@@ -1,29 +1,29 @@
 [workspace]
 resolver = "2"
 members = [
-    "devices_manager",
-    "snap_api",
-    "snap_model",
-    "utils",
-    "common_define",
-    "snap_config",
-    "snap_i18n",
-    "device_info",
-    "migration",
-    "hash_name",
-    "snap_proto"
+    "crates/devices_manager",
+    "crates/snap_api",
+    "crates/snap_model",
+    "crates/utils",
+    "crates/common_define",
+    "crates/snap_config",
+    "crates/snap_i18n",
+    "crates/device_info",
+    "crates/migration",
+    "crates/hash_name",
+    "crates/snap_proto"
 ]
 
 [workspace.dependencies]
-snap_config = { path = "./snap_config" }
-device_info = { path = "./device_info" }
-snap_model = { path = "./snap_model" }
-snap_proto = { path = "./snap_proto" }
-snap_i18n = { path = "./snap_i18n" }
-utils = { path = "./utils" }
-common_define = { path = "./common_define" }
-migration = { path = "./migration" }
-hash_name = { path = "./hash_name" }
+snap_config = { path = "./crates/snap_config" }
+device_info = { path = "./crates/device_info" }
+snap_model = { path = "./crates/snap_model" }
+snap_proto = { path = "./crates/snap_proto" }
+snap_i18n = { path = "./crates/snap_i18n" }
+utils = { path = "./crates/utils" }
+common_define = { path = "./crates/common_define" }
+migration = { path = "./crates/migration" }
+hash_name = { path = "./crates/hash_name" }
 accept-language = "3.1.0"
 aes = "0.8.4"
 arc-swap = "1.7.1"

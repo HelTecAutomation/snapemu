@@ -53,25 +53,25 @@ Dependencies must point from application layers toward shared layers. Shared cra
 ## API and Authentication Contracts
 
 - The public API root is `/api/v1`. When adding or changing an endpoint, update router registration, `#[utoipa::path]`, request and response schemas, status codes, and authentication requirements together.
-- Handlers in `snap_api/src/api/restful/` should only perform extraction and validation, read authentication context, orchestrate transaction boundaries, and convert responses. Reusable business rules belong in `snap_api/src/service/`.
+- Handlers in `crates/snap_api/src/api/restful/` should only perform extraction and validation, read authentication context, orchestrate transaction boundaries, and convert responses. Reusable business rules belong in `crates/snap_api/src/service/`.
 - Protected device, data, integration, and decode routes currently use the `service::user::auth` middleware. Admin routes have a separate authentication flow. Every new route must explicitly belong to the public, authenticated-user, or administrator boundary; router reachability is not evidence that a route is safe.
 - `api.cors` is an explicit configuration switch. Do not enable it by default or broaden origins, headers, or methods. Authentication, CORS, upload-limit, and error-mapping changes require security regression tests.
 - Existing HTTP, gRPC, and JSON field names, types, optionality, and semantics are external contracts. Breaking changes require an explicit migration plan, not an implicit dual implementation.
-- User-visible messages should use `snap_api/locales/` and the existing `tt!` mechanism. Each key must provide consistent `en` and `zh` entries with identical `%{placeholder}` sets, or the procedural macro and runtime translation can diverge.
+- User-visible messages should use `crates/snap_api/locales/` and the existing `tt!` mechanism. Each key must provide consistent `en` and `zh` entries with identical `%{placeholder}` sets, or the procedural macro and runtime translation can diverge.
 
 ## Device Protocol and Message Contracts
 
 - MQTT v3/v4/v5 and LoRaWAN parsers and encoders are high-risk code. Changes to packet layout, remaining length, QoS, packet IDs, LoRaWAN counters, MIC handling, encryption, or downlink scheduling must include normal, boundary, truncated, and invalid-input tests.
 - Validate length and range before indexing or allocating from untrusted bytes. Parsers must not permit panics, arithmetic overflow, or unbounded allocation that could cause denial of service.
 - Reuse Redis key, pub/sub topic, and event definitions from `common_define`. Changes to keys, topics, or payloads must be checked across `snap_api`, `devices_manager`, `device_info`, and compatibility with deployed data.
-- Never reuse or renumber published field numbers, RPC names, or enum numeric values in `snap_proto/proto/manager.proto`. Reserve removed field numbers. Prefer optional and backward-compatible additions.
-- `tonic-build` output belongs in the Cargo build directory and must not be committed or edited manually. When `GwConfig` fields change, also review the serde attributes in `snap_proto/build.rs`.
-- `snap_proto/src/event.rs` contains hand-written prost messages rather than output generated from `manager.proto`. Changes to its tags or encoding are also cross-process and persisted-data compatibility changes.
+- Never reuse or renumber published field numbers, RPC names, or enum numeric values in `crates/snap_proto/proto/manager.proto`. Reserve removed field numbers. Prefer optional and backward-compatible additions.
+- `tonic-build` output belongs in the Cargo build directory and must not be committed or edited manually. When `GwConfig` fields change, also review the serde attributes in `crates/snap_proto/build.rs`.
+- `crates/snap_proto/src/event.rs` contains hand-written prost messages rather than output generated from `manager.proto`. Changes to its tags or encoding are also cross-process and persisted-data compatibility changes.
 
 ## Database and Storage
 
-- `migration` is the schema source of truth, while `common_define/src/db/entities/` contains the SeaORM mapping. Update both for every table, column, index, constraint, or enum change.
-- Do not rewrite a migration that may already have run in an environment. Create a new timestamped migration file, register it in order in `migration/src/lib.rs`, and provide a viable `down`. Explicitly document irreversible operations.
+- `migration` is the schema source of truth, while `crates/common_define/src/db/entities/` contains the SeaORM mapping. Update both for every table, column, index, constraint, or enum change.
+- Do not rewrite a migration that may already have run in an environment. Create a new timestamped migration file, register it in order in `crates/migration/src/lib.rs`, and provide a viable `down`. Explicitly document irreversible operations.
 - Use SeaORM transactions for multi-step writes where applicable. Avoid predictable partial completion across PostgreSQL, Redis, and InfluxDB. Cross-store workflows that cannot be atomic must be retryable or idempotent.
 - Do not interpolate unvalidated user input directly into SQL or Influx queries. Prefer SeaORM filters and bound values. Dynamic measurements, fields, and ranges must be constrained by types or allowlists.
 - Never run migrations or tests against production or shared databases. Validate schema changes with a disposable PostgreSQL instance and an explicit `DATABASE_URL`.
