@@ -38,7 +38,7 @@ async fn get_hour_data(
     SnPath(device): SnPath<Id>,
 ) -> ApiResponseResult<DataResponseWrap> {
     let user = get_current_user();
-    let device_db = DeviceService::query_one(user.id, device, &state.db).await?;
+    DeviceService::query_one(user.id, device, &state.db).await?;
     let data =
         DataService::query_duration_data(device, DataDuration::Hour, &state)
             .await?;
@@ -65,7 +65,7 @@ async fn get_day_data(
     SnPath(device): SnPath<Id>,
 ) -> ApiResponseResult<DataResponseWrap> {
     let user = get_current_user();
-    let device_db = DeviceService::query_one(user.id, device, &state.db).await?;
+    DeviceService::query_one(user.id, device, &state.db).await?;
     let data =
         DataService::query_duration_data(device, DataDuration::Day, &state)
             .await?;
@@ -92,7 +92,7 @@ async fn get_week_data(
     SnPath(device): SnPath<Id>,
 ) -> ApiResponseResult<DataResponseWrap> {
     let user = get_current_user();
-    let device_db = DeviceService::query_one(user.id, device, &state.db).await?;
+    DeviceService::query_one(user.id, device, &state.db).await?;
     let data =
         DataService::query_duration_data(device, DataDuration::Week, &state)
             .await?;

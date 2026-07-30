@@ -33,7 +33,7 @@ fn gen_access_token(id: Id) -> String {
     buf[4..8].copy_from_slice(Rand::u32().to_le_bytes().as_slice());
     Base64::standard_encode_no_pad(id.to_string()) + &Hash::sha256_base64(buf)[0..20]
 }
-fn gen_refresh_token(id: Id) -> String {
+fn gen_refresh_token() -> String {
     let mut buf = [0; 24];
     buf[0..16].copy_from_slice(uuid::Uuid::new_v4().as_ref());
     buf[16..20].copy_from_slice(Utc::now().timestamp_subsec_millis().to_le_bytes().as_slice());
@@ -83,7 +83,7 @@ impl TokenService {
         user_id: Id,
         conn: &C,
     ) -> ApiResult<String> {
-        let token = gen_refresh_token(user_id);
+        let token = gen_refresh_token();
         let expires_time = Utc::now() + Duration::seconds(Self::REFRESH_EXPIRES);
         let model = UserTokenActiveModel {
             id: Default::default(),

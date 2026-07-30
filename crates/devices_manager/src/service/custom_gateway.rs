@@ -1,5 +1,5 @@
 use crate::decode::{up_data_decode, RawData};
-use crate::man::mqtt::{MqttMessage, MqPublisher};
+use crate::man::mqtt::MqttMessage;
 use crate::man::redis_client::RedisClient;
 use crate::protocol::snap::{DownJson, DownloadData, UpData, UpJson};
 use crate::{DeviceError, DeviceResult, GLOBAL_DEPEND, GLOBAL_STATE};
@@ -15,10 +15,8 @@ use device_info::snap::SnapDeviceInfo;
 use redis::aio::MultiplexedConnection;
 use redis::AsyncCommands;
 use sea_orm::{ActiveModelTrait, ActiveValue, ColumnTrait, EntityTrait, QueryFilter};
-use std::time::Duration;
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
-use common_define::event::DownloadMessage;
 use utils::base64::EncodeBase64;
 
 pub async fn start_process_snap(mut rx: mpsc::Receiver<MqttMessage>) {
@@ -112,29 +110,29 @@ impl NodeProcessor {
             self.redis.publish(common_define::event::DeviceEvent::KAFKA_TOPIC, resp).await?;
 
         if ack {
-            match DownloadData::new_with_eui(eui)
+            let encoded = DownloadData::new_with_eui(eui)
                 .set_ack()
                 .set_counter(counter)
                 .encode_payload(&[], &snap_device.key)
-            {
-                Ok(o) => {
-                    let j = DownJson { token: rand::random(), freq: self.pk.freq, data: o };
-                    let s = serde_json::to_string(&j)?;
-                    let down = self.topic.replace("up", "down");
-                    if snap_device.down.as_ref() != Some(&down) {
-                        SnapDeviceInfo::update_down(eui, down.clone(), &mut self.redis).await?;
-                    }
-                    if snap_device.freq.as_ref() != Some(&self.pk.freq) {
-                        SnapDeviceInfo::update_freq(eui, self.pk.freq, &mut self.redis).await?;
-                    }
-                    // if let Err(e) = MqPublisher::publish(down, s).await {
-                    //     warn!("failed to publish down: {}", e);
-                    // }
-                }
-                Err(e) => {
-                    warn!("failed to encode ack: {:?}", e);
-                }
+                .map_err(|error| {
+                    DeviceError::Data(format!("failed to encode Snap ACK: {error:?}"))
+                })?;
+            let payload = serde_json::to_string(&DownJson {
+                token: rand::random(),
+                freq: self.pk.freq,
+                data: encoded,
+            })?;
+            let down = self.topic.replace("up", "down");
+            if snap_device.down.as_ref() != Some(&down) {
+                SnapDeviceInfo::update_down(eui, down.clone(), &mut self.redis).await?;
             }
+            if snap_device.freq.as_ref() != Some(&self.pk.freq) {
+                SnapDeviceInfo::update_freq(eui, self.pk.freq, &mut self.redis).await?;
+            }
+            GLOBAL_STATE
+                .mq
+                .publish(crate::integration::mqtt::MqttMessage::new(payload, down))
+                .await?;
         }
         match snap_device.script {
             Some(o) => {
@@ -149,7 +147,7 @@ impl NodeProcessor {
                         let bytes_b64 = payload.encode_base64();
                         let decodedata = GLOBAL_DEPEND
                             .decode_with_code(script.script.as_str(), RawData::new(payload))
-                            .map_err(|e| DeviceError::data("js decode"))?;
+                            .map_err(|_| DeviceError::data("js decode"))?;
                         if decodedata.data.is_empty() {
                             warn!("js return null");
                             return Ok(());

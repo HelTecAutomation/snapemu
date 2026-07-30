@@ -40,16 +40,34 @@ impl EmailCount {
 }
 
 impl UserStatus {
+    const CONSUME_CODE_SCRIPT: &'static str = r#"
+        if redis.call('GET', KEYS[1]) == ARGV[1] then
+            return redis.call('DEL', KEYS[1])
+        end
+        return 0
+    "#;
+
     fn key(email: &str) -> String {
         format!("email:{}", email)
     }
-    fn code(email: &str, code: &str) -> String {
+    fn code(email: &str) -> String {
         format!("code:{}", email)
     }
+
+    fn code_was_consumed(deleted: i32) -> bool {
+        deleted == 1
+    }
+
     pub(crate) async fn valid_code(&mut self, email: &str, code: &str) -> ApiResult {
-        let k = Self::code(email, code);
-        let s: Option<String> = self.conn.get(&k).await?;
-        if s.is_none() {
+        let key = Self::code(email);
+        let deleted: i32 = redis::cmd("EVAL")
+            .arg(Self::CONSUME_CODE_SCRIPT)
+            .arg(1)
+            .arg(key)
+            .arg(code)
+            .query_async(&mut self.conn)
+            .await?;
+        if !Self::code_was_consumed(deleted) {
             return Err(ApiError::User(tt!("messages.user.signup.not_valid_code")));
         }
         Ok(())
@@ -71,9 +89,9 @@ impl UserStatus {
             *x = (r2 << 4) + r1;
         }
         let code = hex::encode(code);
-        let k = Self::code(email, &code);
+        let key = Self::code(email);
         let _: () =
-            redis::cmd("SET").arg(&k).arg("").arg("EX").arg(100).query_async(&mut conn).await?;
+            redis::cmd("SET").arg(key).arg(&code).arg("EX").arg(100).query_async(&mut conn).await?;
         Ok(code)
     }
 
@@ -94,5 +112,21 @@ impl FromRequestParts<AppState> for UserStatus {
     ) -> Result<Self, Self::Rejection> {
         let conn = state.redis.get().await?;
         Ok(Self::new(conn))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UserStatus;
+
+    #[test]
+    fn verification_code_key_remains_compatible() {
+        assert_eq!(UserStatus::code("user@example.com"), "code:user@example.com");
+    }
+
+    #[test]
+    fn verification_code_must_be_deleted_exactly_once() {
+        assert!(UserStatus::code_was_consumed(1));
+        assert!(!UserStatus::code_was_consumed(0));
     }
 }

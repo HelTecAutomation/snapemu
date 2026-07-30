@@ -1,7 +1,7 @@
 use common_define::db::{
     DecodeScriptColumn, DecodeScriptEntity, DeviceAuthorityActiveModel, DeviceAuthorityColumn,
     DeviceAuthorityEntity, DeviceAuthorityModel, DeviceDataEntity, DeviceDataModel,
-    DeviceFunctionColumn, DeviceFunctionEntity, DeviceFunctionModel, DeviceLoraGateActiveModel,
+    DeviceFunctionColumn, DeviceFunctionEntity, DeviceFunctionModel,
     DeviceLoraGateColumn, DeviceLoraGateEntity, DeviceLoraGateModel, DeviceLoraNodeColumn,
     DeviceLoraNodeEntity, DeviceLoraNodeModel, DevicesActiveModel, DevicesColumn, DevicesEntity,
     DevicesModel, Eui, Key, LoRaAddr, SnapDeviceColumn, SnapDeviceDataNameColumn,
@@ -22,13 +22,12 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use tracing::{debug, instrument};
+use tracing::instrument;
 
 use super::DeviceService;
 use crate::cache::DeviceCache;
 use crate::error::ApiError;
 use crate::error::ApiResult;
-use crate::gw_conf::GwConfig;
 use crate::service::data::query::{DataDeviceOneResponse, TimeDate};
 use crate::service::data::DataService;
 use crate::service::device::group::{DeviceGroupResp, DeviceGroupService};
@@ -38,34 +37,6 @@ use crate::service::snap::{ReqSnap, SnapDeviceService, SnapJoinParameter};
 use crate::{
     get_lang, tt, AppState, CurrentUser, DEVICE_DATA_RAW_SQL, MODEL_MAP, SEA_ORMDB_BACKEND,
 };
-
-#[derive(Serialize)]
-pub(crate) struct DeviceIoResp {
-    pub pin: i16,
-    pub modify: bool,
-    pub output: bool,
-    pub value: bool,
-    pub update_time: Timestamp,
-}
-
-#[derive(Serialize)]
-pub(crate) struct DeviceTimerResp {
-    pub num: i16,
-    pub enable: bool,
-    pub pin: i16,
-    pub action: bool,
-    pub hour: i16,
-    pub minute: i16,
-    pub repeat: i16,
-}
-
-#[derive(Serialize)]
-pub(crate) struct DeviceIoWrapResp {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) io: Option<Vec<DeviceIoResp>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) timer: Option<Vec<DeviceTimerResp>>,
-}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct DeviceSource {
@@ -359,6 +330,22 @@ pub struct DeviceWithAuth {
     pub auth: DeviceAuthorityModel,
     pub device: DevicesModel,
 }
+
+fn require_modify_permission(modify: bool) -> ApiResult {
+    if modify {
+        Ok(())
+    } else {
+        Err(ApiError::User("permission denied".into()))
+    }
+}
+
+impl DeviceWithAuth {
+    pub(crate) fn require_modify(self) -> ApiResult<DevicesModel> {
+        require_modify_permission(self.auth.modify)?;
+        Ok(self.device)
+    }
+}
+
 impl DeviceService {
     pub(crate) async fn delete_by_user_id<C: ConnectionTrait, R: redis::aio::ConnectionLike>(
         user_id: Id,
@@ -370,7 +357,7 @@ impl DeviceService {
         let mut lora_gate = vec![];
         let mut mqtt = vec![];
         let mut snap = vec![];
-        let devices = Self::query_all_with_auth(user_id, redis, conn).await?;
+        let devices = Self::query_all_with_auth(user_id, conn).await?;
         for device in devices.v {
             if device.auth.owner {
                 can_delete.push(device.device.id);
@@ -622,19 +609,17 @@ impl DeviceService {
         Ok(device)
     }
 
-    #[instrument(skip(conn, redis))]
-    pub(crate) async fn query_all<C: ConnectionTrait, R: redis::aio::ConnectionLike>(
+    #[instrument(skip(conn))]
+    pub(crate) async fn query_all<C: ConnectionTrait>(
         user_id: Id,
-        redis: &mut R,
         conn: &C,
     ) -> ApiResult<Vec<DevicesModel>> {
-        Self::query_all_with_auth(user_id, redis, conn)
+        Self::query_all_with_auth(user_id, conn)
             .await
             .map(|item| item.v.into_iter().map(|it| it.device).collect())
     }
-    pub(crate) async fn query_all_with_auth<C: ConnectionTrait, R: redis::aio::ConnectionLike>(
+    pub(crate) async fn query_all_with_auth<C: ConnectionTrait>(
         user_id: Id,
-        redis: &mut R,
         conn: &C,
     ) -> ApiResult<DeviceCache> {
         let devices = DeviceAuthorityEntity::find()
@@ -872,20 +857,13 @@ impl DeviceService {
         Self::query_one_with_auth(user_id, device_id, conn).await.map(|e| e.device)
     }
 
-    pub(crate) async fn query_io_all<C: ConnectionTrait>(device: Id, conn: &C) -> ApiResult {
-        Ok(())
-    }
-
-    pub(crate) async fn query_timer_all<C: ConnectionTrait>(device: Id, conn: &C) -> ApiResult {
-        Ok(())
-    }
-
     pub(crate) async fn update_info<C: ConnectionTrait, R: redis::aio::ConnectionLike>(
         device_with_auth: DeviceWithAuth,
         info: DeviceModify,
         redis: &mut R,
         conn: &C,
     ) -> ApiResult {
+        require_modify_permission(device_with_auth.auth.modify)?;
         let mut device_active = device_with_auth.device.clone().into_active_model();
         if let Some(product_id) = info.product_id {
             if Some(product_id) != device_with_auth.device.product_id {
@@ -987,5 +965,16 @@ impl DeviceService {
             device_active.update(conn).await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::require_modify_permission;
+
+    #[test]
+    fn device_write_requires_modify_permission() {
+        assert!(require_modify_permission(true).is_ok());
+        assert!(require_modify_permission(false).is_err());
     }
 }

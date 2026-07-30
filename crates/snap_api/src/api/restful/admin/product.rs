@@ -6,7 +6,6 @@ use axum::routing::get;
 use common_define::db::{SnapProductInfoActiveModel, SnapProductInfoEntity};
 use common_define::time::Timestamp;
 use common_define::Id;
-use futures_util::FutureExt;
 use sea_orm::{ActiveModelTrait, ActiveValue, EntityTrait};
 use serde::Serialize;
 use utoipa::OpenApi;

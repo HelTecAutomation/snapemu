@@ -1,4 +1,5 @@
 use crate::api::{SnJson, SnPath};
+use crate::cache::DeviceGroupCache;
 use crate::error::{ApiError, ApiResponseResult};
 use crate::service::device::group::{
     DeviceGroupResp, DeviceGroupService, ReqDeviceGroup, ReqPutDeviceGroup,
@@ -96,6 +97,9 @@ async fn delete_group(
             })
         })
         .await?;
+    let user = get_current_user();
+    let mut redis = state.redis.get().await?;
+    DeviceGroupCache::delete_by_user_id(user.id, &mut redis).await?;
     Ok(tt!("messages.device.group.delete_success").into())
 }
 
@@ -143,5 +147,8 @@ async fn put_group(
             })
         })
         .await?;
+    let user = get_current_user();
+    let mut redis = state.redis.get().await?;
+    DeviceGroupCache::delete_by_user_id(user.id, &mut redis).await?;
     Ok(tt!("messages.device.group.link_device").into())
 }

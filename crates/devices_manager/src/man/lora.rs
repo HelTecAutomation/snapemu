@@ -20,7 +20,6 @@ use sea_orm::QueryFilter;
 use tracing::{debug, error, info, instrument, warn};
 
 use super::Id;
-use crate::event::DeviceManagerServer;
 use crate::man::data::DownloadData;
 use crate::man::redis_client::RedisClient;
 use crate::protocol::lora::payload::LoRaPayload;
@@ -30,7 +29,7 @@ use crate::{
         data::{JoinRespDataBuilder, RespDataBuilder, RespDataClassCBuilder},
     },
     service::lorawan_node::PushData,
-    DeviceError, DeviceResult, GLOBAL_DOWNLOAD, GLOBAL_STATE,
+    DeviceError, DeviceResult, GLOBAL_DOWNLOAD, GLOBAL_DOWNLOAD_RESPONSE, GLOBAL_STATE,
 };
 
 #[derive(
@@ -151,7 +150,7 @@ impl LoRaNode {
                 let gateway = LoRaGateManager::get_gate(gateway_eui).await?;
                 let info = gateway.info().await?;
                 let builder = RespDataClassCBuilder::new(&self.info, &info);
-                let re_data = builder.build_with_task(&task, rand::random())?;
+                let re_data = builder.build_with_task(&task)?;
                 tracing::info!(
                     gateway = gateway_eui.to_string(),
                     "Class C DownLink: {:02X?}",
@@ -160,6 +159,7 @@ impl LoRaNode {
                 let counter = GLOBAL_DOWNLOAD.insert(self.info.dev_eui, task.clone());
                 let device_addr = self.info.dev_addr;
                 let dev_eui = self.info.dev_eui;
+                let response_id = task.response_id;
                 tokio::spawn(async move {
                     if let Err(e) = repetition_task(task, device_addr, gateway_eui, counter).await {
                         warn!(
@@ -172,6 +172,9 @@ impl LoRaNode {
 
                 self.update_down_count().await?;
                 gateway.down_link(re_data).await?;
+                if let Some(response_id) = response_id {
+                    GLOBAL_DOWNLOAD_RESPONSE.activate(self.info.dev_eui, response_id);
+                }
             }
         } else {
             warn!("not is class c device");
@@ -186,7 +189,7 @@ impl LoRaNode {
                 let gateway = LoRaGateManager::get_gate(gateway_eui).await?;
                 let info = gateway.info().await?;
                 let builder = RespDataClassCBuilder::new(&self.info, &info);
-                let re_data = builder.build_with_task(&task, rand::random())?;
+                let re_data = builder.build_with_task(&task)?;
                 tracing::info!(
                     gateway = gateway_eui.to_string(),
                     "Class C DownLink: {:02X?}",
@@ -195,6 +198,9 @@ impl LoRaNode {
 
                 self.update_down_count().await?;
                 gateway.down_link(re_data).await?;
+                if let Some(response_id) = task.response_id {
+                    GLOBAL_DOWNLOAD_RESPONSE.activate(self.info.dev_eui, response_id);
+                }
                 return Ok(());
             }
         } else {
@@ -220,7 +226,6 @@ impl LoRaNode {
     }
     pub(crate) async fn pull_task(
         &mut self,
-        payload: &[u8],
         push_data: &PushData,
         header: &LoRaPayload,
     ) -> DeviceResult {
@@ -243,9 +248,11 @@ impl LoRaNode {
                         let ack = builder.build_ack(&[])?;
                         self.down_link(ack).await?;
                     } else {
-                        let down =
-                            builder.build_with_task(&resp, rand::random(), push_data.version)?;
+                        let down = builder.build_with_task(&resp)?;
                         self.down_link(down).await?;
+                        if let Some(response_id) = task.response_id {
+                            GLOBAL_DOWNLOAD_RESPONSE.activate(eui, response_id);
+                        }
                     }
                     GLOBAL_STATE.event.lora_node_downlink_data(push_data, &self.info, Some(&task)).await;
                 }
@@ -564,7 +571,7 @@ async fn repetition_task(
             )
             .await?;
             let builder = RespDataClassCBuilder::new(&s.info, &gateway.info);
-            let re_data = builder.build_with_task(&data, rand::random())?;
+            let re_data = builder.build_with_task(&data)?;
             gateway.down_link(re_data).await?;
             s.update_down_count().await?;
         } else {

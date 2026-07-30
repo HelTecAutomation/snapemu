@@ -6,11 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
-use tonic::{Response, Status, Streaming};
 use tracing::warn;
 use common_define::db::Eui;
 use common_define::event::lora_gateway::{GatewayEvent, GatewayEventType, GatewayStatus};
-use common_define::event::lora_node::{DownLinkData, GatewayRxStatus, JoinAccept, JoinRequest, UplinkData};
+use common_define::event::lora_node::{DownLinkData, JoinAccept, JoinRequest, UplinkData};
 use common_define::time::Timestamp;
 use crate::load::load_config;
 use prost::Message;
@@ -21,7 +20,7 @@ pub struct NodeEvent {
 
 impl NodeEvent {
     pub async fn event(&mut self) -> ApiResult<DeviceEvent> {
-        self.rx.recv().await.map_err(|e| ApiError::User("channel close".into()))
+        self.rx.recv().await.map_err(|_| ApiError::User("channel close".into()))
     }
 
     pub fn into_stream(self) -> BroadcastStream<DeviceEvent> {

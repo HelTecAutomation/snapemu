@@ -1,5 +1,3 @@
-use crate::db::{Eui, LoRaAddr};
-use crate::Id;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, ::prost::Message)]

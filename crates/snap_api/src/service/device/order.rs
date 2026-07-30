@@ -21,7 +21,7 @@ impl DeviceOrderService {
     ) -> ApiResult {
         match group_id {
             None => Self::device_default_group(user, device_id, redis, conn).await,
-            Some(group_id) => Self::device_group(user, device_id, group_id, redis, conn).await,
+            Some(group_id) => Self::device_group(user, device_id, group_id, conn).await,
         }
     }
     #[instrument(skip(conn))]
@@ -83,11 +83,10 @@ impl DeviceOrderService {
         Ok(order.map(|it| it.dev_order).unwrap_or(0))
     }
 
-    pub(crate) async fn device_group<C: ConnectionTrait, R: redis::aio::ConnectionLike>(
+    pub(crate) async fn device_group<C: ConnectionTrait>(
         user: &CurrentUser,
         device_id: Id,
         group_id: Id,
-        redis: &mut R,
         conn: &C,
     ) -> ApiResult {
         let dev_order = Self::device_group_max_order(user, group_id, conn).await?;

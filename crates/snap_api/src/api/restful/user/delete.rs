@@ -24,7 +24,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
     tag = crate::USER_TAG
 )]
 pub(crate) async fn request_delete(
-    lang: UserLang,
+    _lang: UserLang,
     State(state): State<AppState>,
     status: UserStatus,
     SnJson(info): SnJson<UserReset>,
@@ -49,7 +49,7 @@ pub(crate) async fn request_delete(
     tag = crate::USER_TAG
 )]
 pub(crate) async fn delete_user(
-    lang: UserLang,
+    _lang: UserLang,
     State(state): State<AppState>,
     status: UserStatus,
     SnJson(info): SnJson<UserDelete>,

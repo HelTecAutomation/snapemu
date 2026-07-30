@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::io;
 use std::io::ErrorKind;
 use std::time::Duration;
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{BufMut, BytesMut};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::error::Elapsed;
 use tokio::time::timeout;
@@ -149,7 +149,7 @@ impl<P: Protocol> Network<P> {
             }
         }
     }
-    fn pack_topic(&mut self, mut packet: Packet ) -> Result<Packet, Error> {
+    fn pack_topic(&mut self, packet: Packet ) -> Result<Packet, Error> {
         match packet {
             Packet::Publish(mut publish, o) => {
                 let mut user_topic = BytesMut::from(self.topic_prefix.as_bytes());
@@ -175,7 +175,7 @@ impl<P: Protocol> Network<P> {
             packet => Ok(packet)
         }
     }
-    fn unpack_topic(&mut self, mut packet: Packet ) -> Result<Packet, Error> {
+    fn unpack_topic(&mut self, packet: Packet ) -> Result<Packet, Error> {
         match packet {
             Packet::Publish(mut publish, o) => {
                 let topic_len = self.topic_prefix.len();

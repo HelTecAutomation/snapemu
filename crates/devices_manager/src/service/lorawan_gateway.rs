@@ -1,14 +1,12 @@
-use crate::event::gateway::GatewayEvent;
 use crate::man::lora::LoRaGate;
 use crate::service::lorawan_node::{node_data, PushData};
 use crate::{man::lora::LoRaGateManager, DeviceResult, GLOBAL_STATE};
-use common_define::event::lora_gateway::GatewayStatus;
 use common_define::lorawan_bridge::{GatewayEventType, GatewayUpData, GatewayUpDataHeader, RXPK};
 use tracing::log::debug;
 use tracing::{instrument, warn};
-use common_define::db::{DeviceLoraGateColumn, DeviceLoraGateEntity, DevicesEntity};
-use sea_orm::{EntityTrait, QueryFilter, ColumnTrait, IntoActiveModel, ActiveValue, ActiveModelTrait};
+use common_define::db::DevicesEntity;
 use common_define::time::Timestamp;
+use sea_orm::{EntityTrait, IntoActiveModel, ActiveValue, ActiveModelTrait};
 
 pub(crate) fn gateway_event(event: GatewayUpData) {
     tokio::spawn(async move {
@@ -36,16 +34,13 @@ async fn gateway_event_process(event: GatewayUpData) -> DeviceResult {
     }
     let (header, event) = event.into_inner();
     match event {
-        GatewayEventType::Status(status) => gateway_status(status, gw).await?,
+        // Status was already broadcast by lora_gateway_status above.
+        GatewayEventType::Status(_) => {}
         GatewayEventType::PushData(pks) => gateway_push_data(pks, gw, header).await?,
         GatewayEventType::Pull => gateway_pull_data(header, gw).await?,
-        GatewayEventType::TxAck => gateway_txack_data(header, gw).await?,
+        // TX_ACK is not correlated with downlink state yet.
+        GatewayEventType::TxAck => {}
     };
-    Ok(())
-}
-
-async fn gateway_status(status: GatewayStatus, gw: LoRaGate) -> DeviceResult {
-    debug!("gateway status");
     Ok(())
 }
 
@@ -74,10 +69,5 @@ async fn gateway_pull_data(header: GatewayUpDataHeader, mut gw: LoRaGate) -> Dev
     debug!("pull data");
     gw.update_down(header.source.ip).await?;
     gw.pull_ack(header.token).await?;
-    Ok(())
-}
-
-async fn gateway_txack_data(header: GatewayUpDataHeader, gw: LoRaGate) -> DeviceResult {
-    debug!("txack");
     Ok(())
 }

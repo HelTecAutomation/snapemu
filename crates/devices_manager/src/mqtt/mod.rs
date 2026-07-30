@@ -1,9 +1,7 @@
 use std::pin::Pin;
 use sea_orm::{EntityTrait, QueryFilter, ColumnTrait};
-use tracing::warn;
 use common_define::db::{SnapIntegrationMqttColumn, SnapIntegrationMqttEntity};
 use crate::GLOBAL_STATE;
-use crate::man::Id;
 use crate::protocol::mqtt::{MqttAuth, MqttAuthRequest};
 
 pub mod down;

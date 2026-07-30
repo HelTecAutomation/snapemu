@@ -19,17 +19,17 @@ fn is_downlink(downlink: u8) -> bool {
 }
 
 fn get_data_start(data: &[u8]) -> Result<usize, CustomError> {
-    let len = data.len() as u32;
+    let len = data.len();
     if len < 19 {
         return Err(CustomError::Format(format!("require most 19 bytes, but found {}", len)));
     }
     if !check_version(data[0]) {
         return Err(CustomError::Format(format!("not support version {}", data[0])));
     }
-    let payload_len = data[14] as u32;
+    let payload_len = data[14] as usize;
     match payload_len {
         payload_len if payload_len < 253 => {
-            if 18 + 1 + payload_len == len {
+            if 19usize.checked_add(payload_len) == Some(len) {
                 Ok(15)
             } else {
                 Err(CustomError::Format(format!(
@@ -39,8 +39,8 @@ fn get_data_start(data: &[u8]) -> Result<usize, CustomError> {
             }
         }
         253 => {
-            let b2_payload_len = data[15] as u32 | ((data[16] as u32) << 8);
-            if 18 + 3 + b2_payload_len == len {
+            let b2_payload_len = u16::from_le_bytes([data[15], data[16]]) as usize;
+            if 21usize.checked_add(b2_payload_len) == Some(len) {
                 Ok(17)
             } else {
                 Err(CustomError::Format(format!(
@@ -50,11 +50,9 @@ fn get_data_start(data: &[u8]) -> Result<usize, CustomError> {
             }
         }
         254 => {
-            let b4_payload_len = data[15] as u32
-                | ((data[16] as u32) << 8)
-                | ((data[17] as u32) << 16)
-                | ((data[18] as u32) << 24);
-            if 18 + 5 + b4_payload_len == len {
+            let b4_payload_len =
+                u32::from_le_bytes([data[15], data[16], data[17], data[18]]) as usize;
+            if 23usize.checked_add(b4_payload_len) == Some(len) {
                 Ok(19)
             } else {
                 Err(CustomError::Format(format!(
@@ -219,13 +217,13 @@ impl DownloadData {
     }
     pub fn encode_payload(&self, payload: &[u8], key: &Key) -> Result<String, CustomError> {
         let payload_len = payload.len();
-        let header_and_mic_len = match payload_len {
-            download_len if download_len < 253 => 19,
-            253 => 21,
-            254 => 23,
-            _ => {
-                return Err(CustomError::Format(format!("data length is {} to much", payload_len)))
-            }
+        let encoded_payload_len = u32::try_from(payload_len).map_err(|_| {
+            CustomError::Format(format!("data length is {} too large", payload_len))
+        })?;
+        let header_and_mic_len = match encoded_payload_len {
+            0..=252 => 19,
+            253..=65_535 => 21,
+            _ => 23,
         };
         let mut buf = Vec::with_capacity(header_and_mic_len + payload_len);
         buf.push(0x01);
@@ -235,18 +233,17 @@ impl DownloadData {
         buf.push(self.option);
         buf.push(self.count as u8);
         buf.push((self.count >> 8) as u8);
-        if header_and_mic_len == 19 {
-            buf.push(payload_len as u8);
-        }
-        if header_and_mic_len == 21 {
-            buf.push(payload_len as u8);
-            buf.push((payload_len >> 8) as u8);
-        }
-        if header_and_mic_len == 23 {
-            buf.push(payload_len as u8);
-            buf.push((payload_len >> 8) as u8);
-            buf.push((payload_len >> 16) as u8);
-            buf.push((payload_len >> 24) as u8);
+        match header_and_mic_len {
+            19 => buf.push(encoded_payload_len as u8),
+            21 => {
+                buf.push(253);
+                buf.extend_from_slice(&(encoded_payload_len as u16).to_le_bytes());
+            }
+            23 => {
+                buf.push(254);
+                buf.extend_from_slice(&encoded_payload_len.to_le_bytes());
+            }
+            _ => unreachable!(),
         }
         buf.extend_from_slice(payload);
         self.encode(&mut buf[header_and_mic_len - 4..], key)?;
@@ -290,7 +287,7 @@ impl DownloadData {
 
 #[cfg(test)]
 mod tests {
-    use crate::protocol::snap::payload::{DownloadData, UpData};
+    use crate::protocol::snap::payload::{get_data_start, DownloadData, UpData};
     use base64::Engine;
     use common_define::db::{Eui, Key};
     use std::str::FromStr;
@@ -313,5 +310,33 @@ mod tests {
         let down = DownloadData::new().set_eui(Eui::from_str("2222222222222212").unwrap());
         let s = down.encode_payload(payload, &key).unwrap();
         println!("{}", s);
+    }
+
+    #[test]
+    fn downlink_length_markers_round_trip_at_boundaries() {
+        let key = Key::from_str("12345678888888888888888888888888").unwrap();
+        let down = DownloadData::new().set_eui(Eui::from_str("2222222222222212").unwrap());
+
+        for payload_len in [252, 253, 254, 255, 65_536] {
+            let encoded = down.encode_payload(&vec![0x5a; payload_len], &key).unwrap();
+            let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).unwrap();
+            let expected_start = match payload_len {
+                0..=252 => 15,
+                253..=65_535 => 17,
+                _ => 19,
+            };
+            assert_eq!(get_data_start(&bytes).unwrap(), expected_start);
+            assert_eq!(bytes.len(), expected_start + payload_len + 4);
+        }
+    }
+
+    #[test]
+    fn oversized_extended_length_is_rejected_without_overflow() {
+        let mut bytes = vec![0; 19];
+        bytes[0] = 1;
+        bytes[14] = 254;
+        bytes[15..19].copy_from_slice(&u32::MAX.to_le_bytes());
+
+        assert!(get_data_start(&bytes).is_err());
     }
 }

@@ -6,7 +6,7 @@ pub use v3::V3;
 pub use v4::V4;
 pub use v5::V5;
 
-use std::{io, str::Utf8Error, string::FromUtf8Error};
+use std::str::Utf8Error;
 
 /// This module is the place where all the protocol specifics gets abstracted
 /// out and creates a structures which are common across protocols. Since,
@@ -589,7 +589,7 @@ pub fn qos(num: u8) -> Option<QoS> {
         0 => Some(QoS::AtMostOnce),
         1 => Some(QoS::AtLeastOnce),
         2 => Some(QoS::ExactlyOnce),
-        qos => None,
+        _ => None,
     }
 }
 

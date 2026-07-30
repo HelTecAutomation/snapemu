@@ -4,7 +4,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use crate::DeviceResult;
 use crate::man::Id;
 use crate::protocol::mqtt::{ConnectionId, Filter, RouterId, Topic};
 use crate::protocol::mqtt::server::alert::Alert;

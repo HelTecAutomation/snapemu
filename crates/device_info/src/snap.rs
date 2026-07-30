@@ -19,6 +19,8 @@ pub struct SnapDeviceInfo {
 }
 
 impl SnapDeviceInfo {
+    const DOWN_COUNT_FIELD: &'static str = "down_count";
+
     pub fn eui_key(eui: Eui) -> String {
         format!("info:snap:{}", eui)
     }
@@ -110,6 +112,20 @@ impl SnapDeviceInfo {
         let k = format!("info:snap:{}", eui);
         redis::Cmd::hset(&k, Self::freq(), freq).query_async(con).await
     }
+
+    pub async fn reserve_down_count<C: redis::aio::ConnectionLike>(
+        eui: Eui,
+        con: &mut C,
+    ) -> redis::RedisResult<u16> {
+        let count: i64 = redis::cmd("HINCRBY")
+            .arg(Self::eui_key(eui))
+            .arg(Self::DOWN_COUNT_FIELD)
+            .arg(1)
+            .query_async(con)
+            .await?;
+        Ok(count as u16)
+    }
+
     pub async fn load<C: redis::aio::ConnectionLike>(
         eui: Eui,
         con: &mut C,

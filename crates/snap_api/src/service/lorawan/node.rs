@@ -74,11 +74,7 @@ pub(crate) struct LoraNodeDeviceDefault {
 }
 
 impl LoraNodeDeviceDefault {
-    async fn with_bluetooth<C: ConnectionTrait>(
-        user: &CurrentUser,
-        req: ReqLoraNode,
-        conn: &C,
-    ) -> ApiResult<Self> {
+    async fn with_bluetooth(req: ReqLoraNode) -> ApiResult<Self> {
         let blue_param =
             req.blue_parm.ok_or(ApiError::User(tt!("messages.device.lora.blue_param_missing")))?;
         let eui = req.eui;
@@ -189,7 +185,6 @@ impl LoraNodeDeviceDefault {
                     req.join_parameter.app_key.as_ref(),
                     req.join_parameter.app_eui.as_ref(),
                     req.join_parameter.dev_eui.as_ref(),
-                    conn,
                 )
                 .await?;
                 this.dev_addr = LoRaNodeService::create_addr(conn).await?;
@@ -199,7 +194,6 @@ impl LoraNodeDeviceDefault {
                     req.join_parameter.app_skey.as_ref(),
                     req.join_parameter.nwk_skey.as_ref(),
                     req.join_parameter.dev_addr.as_ref(),
-                    conn,
                 )
                 .await?;
                 this.dev_eui = eui;
@@ -209,12 +203,11 @@ impl LoraNodeDeviceDefault {
         Ok(this)
     }
 
-    async fn abp<C: ConnectionTrait>(
+    async fn abp(
         &mut self,
         app_skey: Option<&String>,
         nwk_skey: Option<&String>,
         dev_addr: Option<&String>,
-        conn: &C,
     ) -> ApiResult {
         let app_skey =
             app_skey.ok_or(ApiError::User(tt!("messages.device.lora.app_skey_missing")))?;
@@ -364,12 +357,11 @@ impl LoraNodeDeviceDefault {
         Ok(dev_eui)
     }
 
-    async fn otaa<C: ConnectionTrait>(
+    async fn otaa(
         &mut self,
         app_key: Option<&String>,
         app_eui: Option<&String>,
         dev_eui: Option<&String>,
-        conn: &C,
     ) -> ApiResult {
         let app_key = app_key.ok_or(ApiError::User(tt!("messages.device.lora.app_key_missing")))?;
         let app_eui = app_eui.ok_or(ApiError::User(tt!("messages.device.lora.app_eui_missing")))?;
@@ -537,7 +529,7 @@ impl LoRaNodeService {
         match req.device {
             None => {
                 DeviceService::valid_eui(req.eui, conn).await?;
-                let node = LoraNodeDeviceDefault::with_bluetooth(user, req, conn).await?;
+                let node = LoraNodeDeviceDefault::with_bluetooth(req).await?;
                 Self::insert_node(node, user, redis, conn).await
             }
             Some(device_id) => {

@@ -3,10 +3,6 @@ mod version;
 
 pub use server::broker::Broker;
 pub use server::broker::MqttConfig;
-pub use server::broker::ListenConfig;
-pub use server::broker::ConnectionSettings;
-pub use server::router::RouterConfig;
-pub use server::tls::TlsConfig;
 pub use server::Notification;
 pub use server::MqttAuth;
 pub use server::MqttAuthRequest;

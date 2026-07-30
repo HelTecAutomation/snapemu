@@ -4,7 +4,6 @@ use serde::Deserialize;
 use snap_config::{DeviceTopicConfig, SnapConfig};
 use std::sync::Arc;
 use std::thread;
-use std::thread::Thread;
 use tracing::info;
 use common_define::event::DeviceEvent;
 use crate::event::{DeviceEventSender, DeviceManagerServer};

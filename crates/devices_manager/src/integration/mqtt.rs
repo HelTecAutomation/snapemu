@@ -1,9 +1,8 @@
 use derive_new::new;
-use tracing::info;
 use crate::man::data::ValueType;
 use crate::man::Id;
 use crate::DeviceResult;
-use common_define::db::{Eui, LoRaAddr};
+use common_define::db::Eui;
 use common_define::decode::Value;
 use crate::decode::DecodeData;
 use crate::man::lora::LoRaNode;
@@ -28,7 +27,7 @@ impl MqttMessage {
         Ok(Self { message, topic })
     }
 
-    pub(crate) fn new_row_data(data: &MqttRawData, qos: i32) -> DeviceResult<Self> {
+    pub(crate) fn new_row_data(data: &MqttRawData) -> DeviceResult<Self> {
         let message = serde_json::to_string(data)?;
         let topic = format!("/v1/device/{}/row", data.device);
         Ok(Self { message, topic })

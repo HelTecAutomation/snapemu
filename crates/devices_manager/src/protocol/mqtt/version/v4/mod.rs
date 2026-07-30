@@ -1,10 +1,6 @@
 use super::*;
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use std::{
-    convert::{TryFrom, TryInto},
-    slice::Iter,
-    str::Utf8Error,
-};
+use std::slice::Iter;
 
 mod connack;
 mod connect;
@@ -332,7 +328,6 @@ impl Protocol for V4 {
             // v4 Disconnect packet gets handled in the previous check, this branch gets hit when
             // Disconnect packet has properties which is only valid for v5
             PacketType::Disconnect => return Err(Error::InvalidProtocol),
-            _ => unreachable!(),
         };
 
         Ok(packet)
@@ -357,8 +352,8 @@ impl Protocol for V4 {
             Packet::Unsubscribe(unsubscribe, None) => unsubscribe::write(&unsubscribe, buffer)?,
             Packet::UnsubAck(unsuback, None) => unsuback::write(&unsuback, buffer)?,
             Packet::Disconnect(disconnect, None) => disconnect::write(&disconnect, buffer)?,
-            Packet::PingReq(pingreq) => ping::pingreq::write(buffer)?,
-            Packet::PingResp(pingresp) => ping::pingresp::write(buffer)?,
+            Packet::PingReq(_) => ping::pingreq::write(buffer)?,
+            Packet::PingResp(_) => ping::pingresp::write(buffer)?,
             _ => unreachable!(
                 "This branch only matches for packets with Properties, which is not possible in v4",
             ),

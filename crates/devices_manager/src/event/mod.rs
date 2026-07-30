@@ -4,7 +4,7 @@ mod platform;
 
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::task::{ready, Context, Poll};
 use std::time::Duration;
@@ -13,21 +13,25 @@ use crate::man::lora::{LoRaGate, LoRaNode, LoRaNodeManager};
 use crate::protocol::lora::payload::LoRaPayload;
 use crate::service::lorawan_node::PushData;
 use base64::Engine;
-use common_define::db::{Eui, LoRaAddr};
+use common_define::db::{
+    DeviceAuthorityColumn, DeviceAuthorityEntity, DeviceLoraGateColumn, DeviceLoraGateEntity, Eui,
+    LoRaAddr,
+};
 use device_info::lorawan::NodeInfo;
 use lorawan::parser::{AsPhyPayloadBytes, DataHeader};
 use once_cell::sync::Lazy;
 use prost::Message;
-use redis::AsyncCommands;
 use tokio::sync::oneshot;
 use tonic::{Request, Response, Status};
-use tracing::{info, warn};
+use tracing::debug;
 use common_define::{lorawan_bridge, Id};
 use common_define::lorawan_bridge::GatewayUpData;
+use common_define::product::ShareType;
 use device_info::snap::SnapDeviceInfo;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use snap_proto::manager::{DownloadMessage, DownloadResponse, LogRequest, LogResponse, DeviceIdentity, LogType, GwConfigRequest, GwConfig, UpdateConfigRequest, ResultStatus};
 use utils::base64::EncodeBase64;
-use crate::{DeviceError, GLOBAL_STATE};
+use crate::GLOBAL_STATE;
 use crate::man::gw::{DataWrapper, GwCmd};
 use crate::man::redis_client::RedisClient;
 use crate::protocol::snap::DownJson;
@@ -69,16 +73,74 @@ impl DeviceManagerServer {
     }
 }
 
-static CONFIG_CACHE: Lazy<Mutex<HashMap<Id, HashMap<u32, oneshot::Sender<GwConfig>>>>> = Lazy::new(||Mutex::new(HashMap::new()));
+struct ConfigWaiter {
+    user_id: Id,
+    sender: oneshot::Sender<GwConfig>,
+}
 
-pub fn config_cache(id: &Id, key: u32) -> Option<oneshot::Sender<GwConfig>> {
-    CONFIG_CACHE.lock().unwrap().get_mut(&id)
-        .and_then(|ls| ls.remove(&key))
+static CONFIG_CACHE: Lazy<Mutex<HashMap<(Id, u32), ConfigWaiter>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn insert_config_waiter(device_id: Id, user_id: Id, key: u32, sender: oneshot::Sender<GwConfig>) {
+    CONFIG_CACHE.lock().unwrap().insert((device_id, key), ConfigWaiter { user_id, sender });
+}
+
+fn remove_config_waiter(device_id: &Id, key: u32) -> Option<ConfigWaiter> {
+    CONFIG_CACHE.lock().unwrap().remove(&(*device_id, key))
+}
+
+pub fn config_cache(device_id: &Id, user_id: &Id, key: u32) -> Option<oneshot::Sender<GwConfig>> {
+    let mut cache = CONFIG_CACHE.lock().unwrap();
+    let cache_key = (*device_id, key);
+    if cache.get(&cache_key).is_some_and(|waiter| waiter.user_id == *user_id) {
+        cache.remove(&cache_key).map(|waiter| waiter.sender)
+    } else {
+        None
+    }
+}
+
+fn expire_config_waiter(device_id: Id, key: u32) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        drop(remove_config_waiter(&device_id, key));
+    });
 }
 
 fn next_id() -> u32 {
     static ID: AtomicU32 = AtomicU32::new(0);
     ID.fetch_add(1, Ordering::Relaxed)
+}
+
+async fn authorize_gateway_request(
+    device_id: Id,
+    eui: Eui,
+    user_id: Id,
+    require_modify: bool,
+) -> Result<(), Status> {
+    let gateway = DeviceLoraGateEntity::find()
+        .filter(DeviceLoraGateColumn::Eui.eq(eui))
+        .one(&GLOBAL_STATE.db)
+        .await
+        .map_err(|_| Status::internal("failed to validate gateway identity"))?
+        .filter(|gateway| gateway.device_id == device_id)
+        .ok_or_else(|| Status::permission_denied("gateway identity does not match"))?;
+
+    let authority = DeviceAuthorityEntity::find()
+        .filter(
+            DeviceAuthorityColumn::DeviceId
+                .eq(gateway.device_id)
+                .and(DeviceAuthorityColumn::ShareId.eq(user_id))
+                .and(DeviceAuthorityColumn::ShareType.eq(ShareType::User.as_ref())),
+        )
+        .one(&GLOBAL_STATE.db)
+        .await
+        .map_err(|_| Status::internal("failed to validate gateway permission"))?
+        .ok_or_else(|| Status::permission_denied("gateway permission was not found"))?;
+
+    if require_modify && !authority.modify {
+        return Err(Status::permission_denied("gateway modify permission is required"));
+    }
+    Ok(())
 }
 
 #[tonic::async_trait]
@@ -91,61 +153,71 @@ impl snap_proto::manager::manager_server::Manager for DeviceManagerServer {
 
     async fn download(&self, request: tonic::Request<DownloadMessage>) -> Result<tonic::Response<DownloadResponse>, tonic::Status> {
         let request = request.into_inner();
-        if let Some(identity) = request.identity {
-            let device_id = Id(identity.id);
-            let eui = Eui(identity.eui);
-            if let Some(node) = LoRaNodeManager::get_node_by_eui(eui).await.map_err(|_e| Status::internal("get node device error"))? {
-                let data =
-                    base64::engine::general_purpose::STANDARD.decode(request.message.as_slice()).map_err(|_e| Status::internal("base64"))?;
-                info!("{}, down message", eui);
-                tokio::spawn(async move {
-                    if let Err(e) = node
-                        .dispatch_task_now(DownloadData::new_data_with_id(
-                            data,
-                            1,
-                            request.port as _,
-                        ))
-                        .await
-                    {
-                        info!(device = eui.to_string(), "forward error: {}", e);
-                    }
-                });
-                return Ok(Response::new(DownloadResponse {
-                    identity: Some(identity),
-                    result: ResultStatus::Ok as _ ,
-                    message: "Ok".to_owned()
-                }))
-            }
-            let mut conn = RedisClient::get_client().get_multiplexed_conn().await.map_err(|_e| Status::internal("get redis error"))?;
+        let identity =
+            request.identity.ok_or_else(|| Status::invalid_argument("identity is required"))?;
+        let device_id = Id(identity.id);
+        let eui = Eui(identity.eui);
+        let port = u8::try_from(request.port)
+            .map_err(|_| Status::invalid_argument("port must be between 0 and 255"))?;
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(request.message.as_slice())
+            .map_err(|_| Status::invalid_argument("message is not valid base64"))?;
 
-            if let Some(snap) = SnapDeviceInfo::load(eui, &mut conn).await.map_err(|_e| Status::internal("get snap device error"))? {
-                if let Some(down_link) = snap.down {
-                    if snap.freq.is_none() {
-                        return Err(tonic::Status::invalid_argument("snap device not found freq"));
-                    }
-                    match crate::protocol::snap::DownloadData::new_with_eui(eui)
-                        .set_ack()
-                        .set_counter((snap.up_count + 1) as u16)
-                        .encode_payload(&[], &snap.key)
-                    {
-                        Ok(o) => {
-                            let j = DownJson {
-                                token: rand::random(),
-                                freq: snap.freq.unwrap(),
-                                data: o,
-                            };
-                        }
-                        Err(e) => {
-                            warn!("failed to encode ack: {:?}", e);
-                        }
-                    }
-                }
+        if let Some(node) = LoRaNodeManager::get_node_by_eui(eui)
+            .await
+            .map_err(|_| Status::internal("failed to load LoRa device"))?
+        {
+            if node.info.device_id != device_id {
+                return Err(Status::permission_denied("identity does not match the LoRa device"));
             }
+            node.dispatch_task_now(DownloadData::new_data_with_id(data, 1, port))
+                .await
+                .map_err(|_| Status::unavailable("failed to schedule LoRa downlink"))?;
+            return Ok(Response::new(DownloadResponse {
+                identity: Some(identity),
+                result: ResultStatus::Ok as _,
+                message: "Ok".to_owned(),
+            }));
         }
+
+        let mut conn = RedisClient::get_client()
+            .get_multiplexed_conn()
+            .await
+            .map_err(|_| Status::internal("failed to connect to Redis"))?;
+        let snap = SnapDeviceInfo::load(eui, &mut conn)
+            .await
+            .map_err(|_| Status::internal("failed to load Snap device"))?
+            .ok_or_else(|| Status::not_found("device was not found"))?;
+        if snap.id != device_id {
+            return Err(Status::permission_denied("identity does not match the Snap device"));
+        }
+        let down_link = snap
+            .down
+            .ok_or_else(|| Status::failed_precondition("Snap downlink topic is unavailable"))?;
+        let freq = snap
+            .freq
+            .ok_or_else(|| Status::failed_precondition("Snap frequency is unavailable"))?;
+        let down_count = SnapDeviceInfo::reserve_down_count(eui, &mut conn)
+            .await
+            .map_err(|_| Status::internal("failed to reserve Snap downlink counter"))?;
+        let encoded = crate::protocol::snap::DownloadData::new_with_eui(eui)
+            .set_port(port)
+            .set_counter(down_count)
+            .encode_payload(&data, &snap.key)
+            .map_err(|_| Status::internal("failed to encode Snap downlink"))?;
+        let payload =
+            serde_json::to_string(&DownJson { token: rand::random(), freq, data: encoded })
+                .map_err(|_| Status::internal("failed to serialize Snap downlink"))?;
+        GLOBAL_STATE
+            .mq
+            .publish(crate::integration::mqtt::MqttMessage::new(payload, down_link))
+            .await
+            .map_err(|_| Status::unavailable("failed to publish Snap downlink"))?;
+
         Ok(Response::new(DownloadResponse {
-            identity: request.identity,
-            result: ResultStatus::Ok as _ ,
-            message: "Ok".to_owned()
+            identity: Some(identity),
+            result: ResultStatus::Ok as _,
+            message: "Ok".to_owned(),
         }))
     }
     async fn config(&self, request: Request<GwConfigRequest>) -> Result<Response<GwConfig>, Status> {
@@ -155,26 +227,36 @@ impl snap_proto::manager::manager_server::Manager for DeviceManagerServer {
             let device_id = Id(identity.id);
             let (tx, rx) = oneshot::channel();
             let key = next_id();
-            if CONFIG_CACHE.lock().unwrap().contains_key(&device_id) {
-                CONFIG_CACHE.lock().unwrap().get_mut(&device_id).unwrap().insert(key, tx);
-            } else {
-                let mut s = HashMap::new();
-                s.insert(key, tx);
-                CONFIG_CACHE.lock().unwrap().insert(device_id, s);
-            };
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(5)).await;
-                CONFIG_CACHE.lock().unwrap().get_mut(&device_id).and_then(|map| {map.remove(&key)});
-            });
             let eui = Eui(identity.eui);
+            authorize_gateway_request(device_id, eui, user_id, false).await?;
             let topic = format!("user/{}/gw/{}/down", user_id, eui);
-            let cmd = GwCmd::Config(DataWrapper::new(key,()));
-            let payload = serde_json::to_string(&cmd).map_err(|e| Status::internal(e.to_string()))?;
-            GLOBAL_STATE.mq.publish(crate::integration::mqtt::MqttMessage::new(payload, topic)).await;
-            let config = tokio::time::timeout(Duration::from_secs(5), rx).await
-                .map_err(|e| Status::already_exists("request timeout"))?
-                .map_err(|e| Status::internal(e.to_string()))?;
-            CONFIG_CACHE.lock().unwrap().remove(&device_id);
+            let cmd = GwCmd::Config(DataWrapper::new(key, ()));
+            let payload = serde_json::to_string(&cmd)
+                .map_err(|_| Status::internal("failed to serialize config request"))?;
+            insert_config_waiter(device_id, user_id, key, tx);
+            expire_config_waiter(device_id, key);
+            if GLOBAL_STATE
+                .mq
+                .publish(crate::integration::mqtt::MqttMessage::new(payload, topic))
+                .await
+                .is_err()
+            {
+                drop(remove_config_waiter(&device_id, key));
+                return Err(Status::unavailable("failed to publish config request"));
+            }
+            let config = match tokio::time::timeout(Duration::from_secs(5), rx).await {
+                Ok(Ok(config)) => config,
+                Ok(Err(_)) => {
+                    drop(remove_config_waiter(&device_id, key));
+                    debug!(device_id = %device_id, request_id = key, "config response channel closed");
+                    return Err(Status::unavailable("config response channel closed"));
+                }
+                Err(_) => {
+                    drop(remove_config_waiter(&device_id, key));
+                    return Err(Status::deadline_exceeded("config request timed out"));
+                }
+            };
+            drop(remove_config_waiter(&device_id, key));
             Ok(Response::new(config))
         } else { Err(Status::not_found("Identity not found")) }
     }
@@ -186,25 +268,36 @@ impl snap_proto::manager::manager_server::Manager for DeviceManagerServer {
             let device_id = Id(identity.id);
             let (tx, rx) = oneshot::channel();
             let key = next_id();
-            if CONFIG_CACHE.lock().unwrap().contains_key(&device_id) {
-                CONFIG_CACHE.lock().unwrap().get_mut(&device_id).unwrap().insert(key, tx);
-            } else {
-                let mut s = HashMap::new();
-                s.insert(key, tx);
-                CONFIG_CACHE.lock().unwrap().insert(device_id, s);
-            };
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_secs(5)).await;
-                CONFIG_CACHE.lock().unwrap().get_mut(&device_id).and_then(|map| {map.remove(&key)});
-            });
             let eui = Eui(identity.eui);
+            authorize_gateway_request(device_id, eui, user_id, true).await?;
             let topic = format!("user/{}/gw/{}/down", user_id, eui);
             let cmd = GwCmd::UpdateConfig(DataWrapper::new(key, config));
-            let payload = serde_json::to_string(&cmd).map_err(|e| Status::internal(e.to_string()))?;
-            GLOBAL_STATE.mq.publish(crate::integration::mqtt::MqttMessage::new(payload, topic)).await;
-            let config = tokio::time::timeout(Duration::from_secs(5), rx).await
-                .map_err(|e| Status::already_exists("request timeout"))?
-                .map_err(|e| Status::internal(e.to_string()))?;
+            let payload = serde_json::to_string(&cmd)
+                .map_err(|_| Status::internal("failed to serialize config update"))?;
+            insert_config_waiter(device_id, user_id, key, tx);
+            expire_config_waiter(device_id, key);
+            if GLOBAL_STATE
+                .mq
+                .publish(crate::integration::mqtt::MqttMessage::new(payload, topic))
+                .await
+                .is_err()
+            {
+                drop(remove_config_waiter(&device_id, key));
+                return Err(Status::unavailable("failed to publish config update"));
+            }
+            let config = match tokio::time::timeout(Duration::from_secs(5), rx).await {
+                Ok(Ok(config)) => config,
+                Ok(Err(_)) => {
+                    drop(remove_config_waiter(&device_id, key));
+                    debug!(device_id = %device_id, request_id = key, "config update response channel closed");
+                    return Err(Status::unavailable("config update response channel closed"));
+                }
+                Err(_) => {
+                    drop(remove_config_waiter(&device_id, key));
+                    return Err(Status::deadline_exceeded("config update timed out"));
+                }
+            };
+            drop(remove_config_waiter(&device_id, key));
             Ok(Response::new(config))
         } else {
             Err(Status::internal("Invalid UpdateConfigRequest"))
@@ -328,5 +421,29 @@ impl DeviceEventSender {
             log_type: LogType::LoRaNodeJoinAccept as _,
             payload: payload.encode_length_delimited_to_vec(),
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{config_cache, insert_config_waiter, next_id};
+    use common_define::Id;
+    use tokio::sync::oneshot;
+
+    #[test]
+    fn config_waiter_checks_user_and_removes_only_requested_key() {
+        let device_id = Id(u64::MAX - 1);
+        let user_id = Id(u64::MAX - 2);
+        let other_user_id = Id(u64::MAX - 3);
+        let first_key = next_id();
+        let second_key = next_id();
+        let (first_tx, _first_rx) = oneshot::channel();
+        let (second_tx, _second_rx) = oneshot::channel();
+        insert_config_waiter(device_id, user_id, first_key, first_tx);
+        insert_config_waiter(device_id, user_id, second_key, second_tx);
+
+        assert!(config_cache(&device_id, &other_user_id, first_key).is_none());
+        assert!(config_cache(&device_id, &user_id, first_key).is_some());
+        assert!(config_cache(&device_id, &user_id, second_key).is_some());
     }
 }

@@ -465,9 +465,8 @@ impl Protocol for V5 {
             Packet::Disconnect(disconnect, properties) => {
                 disconnect::write(&disconnect, &properties, buffer)?
             }
-            Packet::PingReq(pingreq) => ping::pingreq::write(buffer)?,
-            Packet::PingResp(pingresp) => ping::pingresp::write(buffer)?,
-            _ => unreachable!(),
+            Packet::PingReq(_) => ping::pingreq::write(buffer)?,
+            Packet::PingResp(_) => ping::pingresp::write(buffer)?,
         };
         Ok(size)
     }

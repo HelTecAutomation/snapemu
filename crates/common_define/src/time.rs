@@ -1,6 +1,5 @@
 use redis::{RedisResult, RedisWrite, Value};
 use std::fmt::{Debug, Display, Formatter};
-use chrono::Timelike;
 
 #[derive(
     sea_orm::DeriveValueType,
@@ -15,12 +14,6 @@ use chrono::Timelike;
 )]
 #[serde(try_from = "u64", into = "u64")]
 pub struct Timestamp(chrono::DateTime<chrono::Utc>);
-
-impl sea_orm::sea_query::Nullable for Timestamp {
-    fn null() -> sea_orm::Value {
-        sea_orm::Value::ChronoDateTimeUtc(None)
-    }
-}
 
 impl Display for Timestamp {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {

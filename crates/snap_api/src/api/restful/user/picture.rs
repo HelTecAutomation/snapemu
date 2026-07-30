@@ -5,7 +5,6 @@ use async_graphql::async_trait::async_trait;
 use axum::extract::{FromRequest, FromRequestParts, Multipart, Request, State};
 use axum_extra::headers::ContentLength;
 use axum_extra::TypedHeader;
-use futures_util::StreamExt;
 use tracing::warn;
 
 #[derive(serde::Serialize, utoipa::ToSchema)]

@@ -287,7 +287,7 @@ impl UserService {
         state: &AppState,
     ) -> ApiResult<AppString> {
         if let Some(user_manager) = UserManager::load_from_config()? {
-            let auth_user = user_manager.check_email(user.email.as_str()).await?.ok_or(
+            user_manager.check_email(user.email.as_str()).await?.ok_or(
                 ApiError::User(tt!("messages.user.signup.not_found_email", email = user.email)),
             )?;
         }

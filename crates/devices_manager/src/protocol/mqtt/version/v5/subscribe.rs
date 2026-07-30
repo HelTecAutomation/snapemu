@@ -1,7 +1,5 @@
 use super::*;
 use bytes::{Buf, Bytes};
-use core::fmt;
-
 pub fn len(subscribe: &Subscribe, properties: &Option<SubscribeProperties>) -> usize {
     let mut len = 2 + subscribe.filters.iter().fold(0, |s, t| s + filter::len(t));
 
@@ -35,10 +33,10 @@ pub fn read(
         let options = read_u8(&mut bytes)?;
         let requested_qos = options & 0b0000_0011;
 
-        let nolocal = ((options >> 2) & 0b0000_0001);
+        let nolocal = (options >> 2) & 0b0000_0001;
         let nolocal = nolocal != 0;
 
-        let preserve_retain = ((options >> 3) & 0b0000_0001);
+        let preserve_retain = (options >> 3) & 0b0000_0001;
         let preserve_retain = preserve_retain != 0;
 
         let retain_forward_rule = (options >> 4) & 0b0000_0011;
@@ -176,7 +174,7 @@ mod properties {
         len
     }
 
-    pub fn read(mut bytes: &mut Bytes) -> Result<Option<SubscribeProperties>, Error> {
+    pub fn read(bytes: &mut Bytes) -> Result<Option<SubscribeProperties>, Error> {
         let mut id = None;
         let mut user_properties = Vec::new();
 

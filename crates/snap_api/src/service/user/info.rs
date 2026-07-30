@@ -6,7 +6,7 @@ use crate::utils::{Base64, PasswordHash, Rand};
 use crate::{tt, AppState, CurrentUser};
 use common_define::db::{UsersEntity, UsersModel};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue, ColIdx, ConnectionTrait, EntityTrait, IntoActiveModel,
+    ActiveModelTrait, ActiveValue, ConnectionTrait, EntityTrait, IntoActiveModel,
 };
 use std::borrow::Cow;
 use std::fs;

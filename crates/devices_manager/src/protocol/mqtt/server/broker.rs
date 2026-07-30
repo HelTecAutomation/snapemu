@@ -99,7 +99,7 @@ impl Broker {
         let listen_config = self.config.listen.as_ref().unwrap();
         for (name, listen_config) in listen_config {
             let server_thread = thread::Builder::new().name(name.clone());
-            let mut server = Server::new(listen_config.clone(), self.router_tx.clone(), auth_handler.clone())?;
+            let server = Server::new(listen_config.clone(), self.router_tx.clone(), auth_handler.clone())?;
             let handle = server_thread.spawn(move || {
                 let mut runtime = tokio::runtime::Builder::new_current_thread();
                 let runtime = runtime.enable_all().build().unwrap();

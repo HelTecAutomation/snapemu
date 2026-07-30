@@ -44,7 +44,6 @@ async fn put_group_top(
     SnPath((device, group)): SnPath<(Id, Id)>,
 ) -> ApiResponseResult<String> {
     let user = get_current_user();
-    let redis = &mut state.redis.get().await?;
-    DeviceOrderService::device_top(&user, device, Some(group), redis, &state.db).await?;
+    DeviceOrderService::device_group(&user, device, group, &state.db).await?;
     Ok(String::from("OK").into())
 }

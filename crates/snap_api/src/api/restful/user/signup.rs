@@ -72,7 +72,7 @@ pub(crate) async fn reset_password(
     tag = crate::USER_TAG
 )]
 pub(crate) async fn reset(
-    lang: UserLang,
+    _lang: UserLang,
     State(state): State<AppState>,
     status: UserStatus,
     SnJson(info): SnJson<UserReset>,

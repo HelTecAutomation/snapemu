@@ -21,15 +21,15 @@ use axum::Extension;
 )]
 pub(crate) async fn user_login(
     State(state): State<AppState>,
-    lang: UserLang,
+    _lang: UserLang,
     SnJson(user): SnJson<LoginUser>,
 ) -> ApiResponseResult<Token> {
-    let token = UserService::login(lang, user, &state).await?;
+    let token = UserService::login(user, &state).await?;
     Ok(token.into())
 }
 
 pub(crate) async fn verify_email(
-    lang: UserLang,
+    _lang: UserLang,
     State(state): State<AppState>,
     Extension(user_manager): Extension<UserManager>,
     SnPath(token): SnPath<String>,

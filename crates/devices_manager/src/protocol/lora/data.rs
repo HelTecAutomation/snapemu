@@ -21,8 +21,6 @@ impl<'a> RespDataBuilder<'a> {
     pub(crate) fn build_with_task(
         &self,
         down: &DownloadData,
-        token: u16,
-        version: u8,
     ) -> DeviceResult<DownStream> {
         let data = &down.bytes;
         self.build(data, &[], Some(down.port))
@@ -153,32 +151,26 @@ impl<'a> RespDataClassCBuilder<'a> {
     pub(crate) fn build_io<T: CommandBuilder>(
         &self,
         command: T,
-        _gateway: uuid::Uuid,
-        token: u16,
     ) -> DeviceResult<DownStream> {
         let command = command.data();
-        self.build(command, 3, token)
+        self.build(command, 3)
     }
     pub(crate) fn build_with_task(
         &self,
         task: &DownloadData,
-        token: u16,
     ) -> DeviceResult<DownStream> {
-        self.build(task.bytes.as_ref(), task.port, token)
+        self.build(task.bytes.as_ref(), task.port)
     }
     pub(crate) fn build_data<D: AsRef<[u8]>>(
         &self,
         data: D,
-        _gateway: uuid::Uuid,
-        token: u16,
     ) -> DeviceResult<DownStream> {
-        self.build(data, 2, token)
+        self.build(data, 2)
     }
     pub(crate) fn build<P: AsRef<[u8]>>(
         &self,
         data: P,
         port: u8,
-        token: u16,
     ) -> DeviceResult<DownStream> {
         let data = data.as_ref();
         let mut phy = lorawan::creator::DataPayloadCreator::new();
@@ -496,4 +488,95 @@ fn freq_calc(freq: i32) -> f32 {
 }
 fn datr_calc(dr: i16, board: i32) -> String {
     format!("SF{}BW{}", 12 - dr, board)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RespDataBuilder;
+    use crate::man::data::DownloadData;
+    use crate::service::lorawan_node::PushData;
+    use common_define::db::{Eui, Key, LoRaAddr};
+    use common_define::lora::{LoRaJoinType, LoRaRegion};
+    use common_define::lorawan_bridge::{GatewayToken, UpMode, RXPK};
+    use common_define::product::ProductType;
+    use common_define::time::Timestamp;
+    use common_define::Id;
+    use device_info::lorawan::NodeInfo;
+
+    #[test]
+    fn response_builder_keeps_txpk_bytes_stable() {
+        let node = NodeInfo {
+            user_id: Some(Id(1)),
+            device_id: Id(2),
+            region: LoRaRegion::EU868,
+            join_type: LoRaJoinType::ABP,
+            app_eui: Eui(3),
+            dev_eui: Eui(4),
+            app_key: Key::nil(),
+            dev_addr: LoRaAddr(0x0102_0304),
+            nwk_skey: Key::nil(),
+            app_skey: Key::nil(),
+            class_b: false,
+            class_c: false,
+            adr: true,
+            rx1_delay: 1,
+            des_rx1_delay: 1,
+            rx1_dro: 0,
+            des_rx1_dro: 0,
+            rx2_dr: 0,
+            des_rx2_dr: 0,
+            rx2_freq: 8695250,
+            des_rx2_freq: 8695250,
+            d_retry: 0,
+            c_retry: 0,
+            product_type: ProductType::Custom,
+            dutycyle: 0,
+            up_confirm: false,
+            up_dr: 0,
+            up_count: 11,
+            down_count: 7,
+            power: 14,
+            battery: None,
+            charge: false,
+            time_zone: 0,
+            firmware: 0,
+            dev_non: 0,
+            app_non: 0,
+            net_id: 0,
+            enable: true,
+            period: 0,
+            script: None,
+            active_time: None,
+            gateway: None,
+        };
+        let push = PushData {
+            gateway: Id(5),
+            eui: Eui(6),
+            token: GatewayToken::from(7),
+            version: 2,
+            time: Timestamp::now(),
+            pk: RXPK {
+                time: None,
+                tmst: 1_000_000,
+                freq: 868.1,
+                chan: 0,
+                rfch: 0,
+                stat: 1,
+                modu: UpMode::LORA,
+                datr: "SF7BW125".to_string(),
+                codr: Some("4/5".to_string()),
+                rssi: -30,
+                lsnr: 5.0,
+                size: None,
+                data: String::new(),
+            },
+        };
+        let task = DownloadData::new_data_with_id(vec![0x10, 0x20, 0x30], 9, 5);
+        let down = RespDataBuilder::new(&node, &push).build_with_task(&task).unwrap();
+
+        assert_eq!(
+            serde_json::to_string(&down).unwrap(),
+            r#"{"txpk":{"imme":false,"tmst":2000000,"freq":868.1,"rfch":0,"powe":14,"modu":"LORA","datr":"SF7BW125","codr":"4/5","ipol":true,"size":16,"data":"YAQDAgGgBwAFevSbZWUGPw==","ncrc":true}}"#
+        );
+    }
 }

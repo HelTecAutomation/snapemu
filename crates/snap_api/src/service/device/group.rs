@@ -20,7 +20,7 @@ use common_define::db::{
 use common_define::product::DeviceType;
 use common_define::time::Timestamp;
 use common_define::Id;
-use device_info::lorawan::{GatewayInfo, NodeInfo};
+use device_info::lorawan::NodeInfo;
 use tracing::log::warn;
 use tracing::{debug, instrument};
 
@@ -145,8 +145,7 @@ impl DeviceGroupService {
             .one(conn)
             .await?
             .ok_or_else(|| ApiError::User("group invalid".into()))?;
-        DeviceGroupCache::delete_by_user_id(user, redis).await?;
-        DeviceMapGroupActiveModel {
+        let mapping = DeviceMapGroupActiveModel {
             id: Default::default(),
             user_id: ActiveValue::Set(user),
             device_id: ActiveValue::Set(device),
@@ -155,8 +154,9 @@ impl DeviceGroupService {
             create_time: ActiveValue::Set(Timestamp::now()),
         }
         .insert(conn)
-        .await
-        .map_err(Into::into)
+        .await?;
+        DeviceGroupCache::delete_by_user_id(user, redis).await?;
+        Ok(mapping)
     }
 
     #[instrument(skip(conn, redis))]
@@ -167,8 +167,7 @@ impl DeviceGroupService {
         conn: &C,
     ) -> ApiResult<DeviceMapGroupModel> {
         let default_group = Self::query_user_default_group(user, redis, conn).await?;
-        DeviceGroupCache::delete_by_user_id(user, redis).await?;
-        DeviceMapGroupActiveModel {
+        let mapping = DeviceMapGroupActiveModel {
             id: Default::default(),
             user_id: ActiveValue::Set(user),
             device_id: ActiveValue::Set(device),
@@ -177,8 +176,9 @@ impl DeviceGroupService {
             create_time: ActiveValue::Set(Timestamp::now()),
         }
         .insert(conn)
-        .await
-        .map_err(Into::into)
+        .await?;
+        DeviceGroupCache::delete_by_user_id(user, redis).await?;
+        Ok(mapping)
     }
 
     #[instrument(skip(conn, redis))]
@@ -189,7 +189,6 @@ impl DeviceGroupService {
         redis: &mut R,
         conn: &C,
     ) -> ApiResult {
-        DeviceGroupCache::delete_by_user_id(user, redis).await?;
         DeviceMapGroupEntity::delete_many()
             .filter(
                 DeviceMapGroupColumn::DeviceId
@@ -199,6 +198,7 @@ impl DeviceGroupService {
             )
             .exec(conn)
             .await?;
+        DeviceGroupCache::delete_by_user_id(user, redis).await?;
         Ok(())
     }
 
@@ -208,10 +208,20 @@ impl DeviceGroupService {
         redis: &mut R,
         conn: &C,
     ) -> ApiResult {
+        let affected_users: BTreeSet<_> = DeviceMapGroupEntity::find()
+            .filter(DeviceMapGroupColumn::DeviceId.eq(device))
+            .all(conn)
+            .await?
+            .into_iter()
+            .map(|mapping| mapping.user_id)
+            .collect();
         DeviceMapGroupEntity::delete_many()
             .filter(DeviceMapGroupColumn::DeviceId.eq(device))
             .exec(conn)
             .await?;
+        for user_id in affected_users {
+            DeviceGroupCache::delete_by_user_id(user_id, redis).await?;
+        }
         Ok(())
     }
 
@@ -307,6 +317,7 @@ impl DeviceGroupService {
         }
         if group_active.is_changed() {
             group_active.update(conn).await?;
+            DeviceGroupCache::delete_by_user_id(user.id, redis).await?;
         }
 
         Ok(())
@@ -454,7 +465,7 @@ impl DeviceGroupService {
         let conn = &state.db;
         let redis = &mut state.redis.get().await?;
 
-        let order_device = DeviceService::query_all(req_user.id, redis, conn).await?;
+        let order_device = DeviceService::query_all(req_user.id, conn).await?;
 
         let device_order_save: Vec<_> = order_device.iter().map(|item| item.id).collect();
         let functions =
@@ -656,6 +667,7 @@ impl DeviceGroupService {
             Err(ApiError::User("The default group cannot be deleted".into()))
         } else {
             device_group.delete(conn).await?;
+            DeviceGroupCache::delete_by_user_id(user.id, redis).await?;
             Ok(())
         }
     }

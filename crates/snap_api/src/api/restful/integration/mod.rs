@@ -1,5 +1,4 @@
 use crate::AppState;
-use axum::Router;
 use utoipa_axum::router::OpenApiRouter;
 
 mod mqtt;

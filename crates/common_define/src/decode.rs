@@ -1,4 +1,3 @@
-use crate::time::Timestamp;
 use base64::Engine;
 use derive_new::new;
 use influxdb2::models::FieldValue;

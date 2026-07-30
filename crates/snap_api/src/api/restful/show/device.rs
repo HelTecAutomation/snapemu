@@ -13,8 +13,7 @@ pub(crate) fn router() -> Router<AppState> {
 
 async fn get_all_device(State(state): State<AppState>) -> ApiResponseResult<DeviceGroupResp> {
     let user = get_current_user();
-    let redis = &mut state.redis.get().await?;
-    let all = DeviceService::query_all(user.id, redis, &state.db).await?;
+    let all = DeviceService::query_all(user.id, &state.db).await?;
     let devices: Vec<DeviceResp> = all
         .into_iter()
         .map(|item| DeviceResp {

@@ -2,7 +2,6 @@ use crate::event::lora_gateway::GatewayEvent;
 use crate::event::lora_node::{DownLinkData, JoinAccept, JoinRequest, UplinkData};
 use crate::Id;
 use serde::{Deserialize, Serialize};
-use serde_repr::{Deserialize_repr, Serialize_repr};
 
 mod log;
 pub mod lora_gateway;

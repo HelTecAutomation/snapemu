@@ -4,7 +4,7 @@ use crate::protocol::lora;
 use crate::protocol::lora::payload::LoRaPayload;
 use crate::{decode, DeviceError, DeviceResult, GLOBAL_DEPEND, GLOBAL_DOWNLOAD_RESPONSE, GLOBAL_STATE, MODEL_MAP};
 use common_define::db::{
-    DbDecodeData, DeviceDataActiveModel, DeviceLoraNodeColumn, DeviceLoraNodeEntity, DevicesEntity,
+    DbDecodeData, DeviceLoraNodeColumn, DeviceLoraNodeEntity, DevicesEntity,
     Eui, LoRaAddr,
 };
 use common_define::decode::LastDecodeData;
@@ -24,11 +24,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tracing::instrument;
 use tracing::{debug, error, info, warn};
-use utils::base64::EncodeBase64;
 
 use crate::decode::{DecodeData, RawData};
-use crate::event::DeviceManagerServer;
-use crate::integration::mqtt::{MqttMessage, MqttRawData};
+use crate::integration::mqtt::MqttMessage;
 use crate::man::redis_client::RedisClient;
 use crate::protocol::lora::join_request::RequestJoin;
 
@@ -182,11 +180,13 @@ async fn decode_payload(
     match payload {
         lorawan::parser::FRMPayload::Data(data) => {
             if let Some(tx) = GLOBAL_DOWNLOAD_RESPONSE.get(node.info.dev_eui) {
-                tx.send((data.to_vec(), header.f_port().unwrap_or_default()));
+                if tx.send((data.to_vec(), header.f_port().unwrap_or_default())).is_err() {
+                    debug!(device = %node.info.dev_eui, "downlink response receiver was canceled");
+                }
             }
 
             tracing::info!("UpLink: {:02X?}", data);
-            node.pull_task(data, push_data, header).await?;
+            node.pull_task(push_data, header).await?;
             GLOBAL_STATE.event.lora_node_uplink_data(header, node, push_data, data).await;
             match node.info.script {
                 Some(o) => {
@@ -199,7 +199,7 @@ async fn decode_payload(
                         Some(script) => {
                             let decodedata = GLOBAL_DEPEND
                                 .decode_with_code(script.script.as_str(), RawData::new(data))
-                                .map_err(|e| DeviceError::data("js decode"))?;
+                                .map_err(|_| DeviceError::data("js decode"))?;
                             if decodedata.data.is_empty() {
                                 warn!("js return null");
                                 return Ok(());

@@ -1,6 +1,5 @@
 use crate::api::{SnJson, SnPath};
 use crate::error::{ApiError, ApiResponseResult};
-use crate::service::device::device::DeviceWithAuth;
 use crate::service::device::DeviceService;
 use crate::{get_current_user, AppState};
 use axum::extract::State;
@@ -65,11 +64,10 @@ async fn post_down(
 ) -> ApiResponseResult {
     base64::engine::general_purpose::STANDARD
         .decode(data.data.as_bytes())
-        .map_err(|e| ApiError::User("invalid data".into()))?;
+        .map_err(|_| ApiError::User("invalid data".into()))?;
     let user = get_current_user();
     let conn = &state.db;
-    let DeviceWithAuth { auth, device } =
-        DeviceService::query_one_with_auth(user.id, id, conn).await?;
+    let device = DeviceService::query_one_with_auth(user.id, id, conn).await?.require_modify()?;
     match device.device_type {
         DeviceType::Snap => {
             let event =
@@ -106,8 +104,7 @@ async fn get_template(
     SnPath(id): SnPath<Id>,
 ) -> ApiResponseResult<DownTemplate> {
     let user = get_current_user();
-    let DeviceWithAuth { auth, device } =
-        DeviceService::query_one_with_auth(user.id, id, &state.db).await?;
+    DeviceService::query_one_with_auth(user.id, id, &state.db).await?;
     let templates = SnapDownLinkEntity::find()
         .filter(SnapDownLinkColumn::UserId.eq(user.id).and(SnapDownLinkColumn::DeviceId.eq(id)))
         .all(&state.db)
@@ -139,8 +136,7 @@ async fn post_template(
     SnJson(template): SnJson<DownTempleBody>,
 ) -> ApiResponseResult<DownTemplateItem> {
     let user = get_current_user();
-    let DeviceWithAuth { auth, device } =
-        DeviceService::query_one_with_auth(user.id, id, &state.db).await?;
+    DeviceService::query_one_with_auth(user.id, id, &state.db).await?;
 
     let model = SnapDownLinkActiveModel {
         id: Default::default(),
@@ -170,8 +166,7 @@ async fn delete_template(
     SnPath((device_id, template)): SnPath<(Id, Id)>,
 ) -> ApiResponseResult {
     let user = get_current_user();
-    let DeviceWithAuth { auth, device } =
-        DeviceService::query_one_with_auth(user.id, device_id, &state.db).await?;
+    DeviceService::query_one_with_auth(user.id, device_id, &state.db).await?;
     let template = SnapDownLinkEntity::find_by_id(template)
         .one(&state.db)
         .await?

@@ -8,10 +8,9 @@ use crate::protocol::mqtt::server::{
 use crate::protocol::mqtt::version::{
     ConnAck, ConnectReturnCode, Login, Packet, Protocol, V3, V4, V5,
 };
-use crate::protocol::mqtt::{version, ConnectionId};
+use crate::protocol::mqtt::ConnectionId;
 use async_tungstenite::tungstenite;
 use async_tungstenite::tungstenite::http::HeaderValue;
-use bytes::BytesMut;
 use flume::{RecvError, SendError, Sender};
 use std::io;
 use std::sync::Arc;
@@ -19,7 +18,6 @@ use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time;
 use tokio::time::error::Elapsed;
-use tracing::log::debug;
 use tracing::{error, field, info, Instrument, Span};
 use uuid::Uuid;
 use ws_stream_tungstenite::WsStream;
@@ -94,11 +92,10 @@ impl Server {
             TcpListener::bind(bind).await?
         };
         let delay = Duration::from_millis(self.config.next_connection_delay_ms);
-        let mut count: usize = 0;
         let config = Arc::new(self.config.connections.clone());
 
         loop {
-            let (stream, addr) = match listener.accept().await {
+            let (stream, _) = match listener.accept().await {
                 Ok((s, r)) => (s, r),
                 Err(e) => {
                     error!(error=?e, "Unable to accept socket.");
@@ -127,7 +124,6 @@ impl Server {
 
             let router_tx = self.router_tx.clone();
             let config = config.clone();
-            count += 1;
 
             tokio::task::spawn(
                 remote(config, tenant_id.clone(), router_tx, stream, self.auth_handler.clone())
@@ -250,7 +246,7 @@ async fn link_remote<P: Protocol>(
     auth_handler: AuthHandler,
 ) {
     let dynamic_filters = config.dynamic_filters;
-    let (mut connect_packet) = match mqtt_connect(config, &mut network, auth_handler).await {
+    let mut connect_packet = match mqtt_connect(config, &mut network, auth_handler).await {
         Ok(p) => p,
         Err(e) => {
             error!(error=?e, "Error while handling MQTT connect packet");
@@ -258,10 +254,10 @@ async fn link_remote<P: Protocol>(
         }
     };
 
-    let (mut client_id, clean_session) = match &mut connect_packet {
+    let mut client_id = match &mut connect_packet {
         Packet::Connect(ref mut connect, _, _, _, _) => {
             connect.client_id = format!("{}.{}", network.mqtt_auth.id.0, connect.client_id);
-            (connect.client_id.clone(), connect.clean_session)
+            connect.client_id.clone()
         }
         _ => return,
     };

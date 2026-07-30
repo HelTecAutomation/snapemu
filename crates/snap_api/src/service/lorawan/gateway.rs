@@ -7,7 +7,7 @@ use crate::man::DeviceQueryClient;
 use crate::service::device::define::DeviceParameter;
 use crate::service::device::DeviceService;
 use chrono::{DateTime, Utc};
-use common_define::db::{DeviceLoraGateActiveModel, DeviceLoraGateColumn, DeviceLoraGateEntity, DeviceLoraGateModel, Eui, SnapIntegrationMqttActiveModel, SnapIntegrationMqttColumn, SnapIntegrationMqttEntity, SnapIntegrationMqttModel};
+use common_define::db::{DeviceLoraGateActiveModel, DeviceLoraGateColumn, DeviceLoraGateEntity, DeviceLoraGateModel, Eui, SnapIntegrationMqttActiveModel, SnapIntegrationMqttColumn, SnapIntegrationMqttEntity};
 use common_define::lora::LoRaRegion;
 use common_define::product::{DeviceType, MqttType};
 use common_define::time::Timestamp;

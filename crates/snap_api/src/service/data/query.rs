@@ -1,17 +1,15 @@
 use crate::error::ApiResult;
 use crate::service::data::{DataService, DeviceData};
-use crate::{get_lang, AppState, MODEL_MAP};
-use std::collections::{BTreeMap, HashMap};
+use crate::{get_lang, AppState};
+use std::collections::HashMap;
 use std::ops::Sub;
 
-use common_define::db::{DecodeScriptEntity, DeviceDataColumn, DeviceDataEntity, DevicesModel};
-use common_define::decode::{LastDecodeData, Value};
+use common_define::db::DevicesModel;
+use common_define::decode::Value;
 use common_define::product::DeviceType;
 use common_define::time::Timestamp;
-use common_define::{last_device_data_key, Id};
+use common_define::Id;
 use derive_new::new;
-use redis::AsyncCommands;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
 
 use crate::man::influxdb::InfluxQueryBuilder;
@@ -290,8 +288,6 @@ impl DataService {
                 time_data.push(TimeDate::new(item.time, item.value));
             }
             if data_unit.is_none() || data_name.is_none() {
-                data_name = None;
-                data_unit = None;
                 continue;
             }
             let res = DataResponse {
@@ -302,8 +298,6 @@ impl DataService {
                 data: time_data,
             };
             data_response.push(res);
-            data_name = None;
-            data_unit = None;
         }
 
         data_response.sort_by(|pre, cur| pre.data_id.cmp(&cur.data_id));
@@ -344,7 +338,6 @@ impl DataService {
             resp.push(data);
         }
 
-        let script_id = device.script;
 
 
         resp.sort_by(|pre, cur| pre.data_id.cmp(&cur.data_id));

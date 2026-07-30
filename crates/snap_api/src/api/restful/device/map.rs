@@ -1,6 +1,5 @@
 use crate::api::{SnJson, SnPath};
 use crate::error::ApiResponseResult;
-use crate::service::device::device::DeviceWithAuth;
 use crate::service::device::DeviceService;
 use crate::{get_current_user, AppState};
 use axum::extract::State;
@@ -48,8 +47,7 @@ async fn get_map(
     SnPath(id): SnPath<Id>,
 ) -> ApiResponseResult<Option<DataMap>> {
     let user = get_current_user();
-    let DeviceWithAuth { auth, device } =
-        DeviceService::query_one_with_auth(user.id, id, &state.db).await?;
+    DeviceService::query_one_with_auth(user.id, id, &state.db).await?;
     let map = SnapDeviceDataNameEntity::find()
         .filter(
             SnapDeviceDataNameColumn::Owner
@@ -92,8 +90,8 @@ async fn post_map(
     SnJson(map): SnJson<DataMap>,
 ) -> ApiResponseResult {
     let user = get_current_user();
-    let DeviceWithAuth { auth, device } =
-        DeviceService::query_one_with_auth(user.id, id, &state.db).await?;
+    let device =
+        DeviceService::query_one_with_auth(user.id, id, &state.db).await?.require_modify()?;
 
     let custom_map = CustomDecodeMap(
         map.map
@@ -114,6 +112,6 @@ async fn post_map(
         map: ActiveValue::Set(custom_map),
         create_time: ActiveValue::Set(Timestamp::now()),
     };
-    let ok = model.insert(&state.db).await?;
+    model.insert(&state.db).await?;
     Ok(().into())
 }

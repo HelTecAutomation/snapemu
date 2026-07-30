@@ -1,9 +1,4 @@
 use crate::decode::{DecodeData, JsDecodeError, JsManager, RawData};
-use crate::man::Id;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-
-
 
 #[derive(Clone)]
 pub struct DecodeManager {

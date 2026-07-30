@@ -1,21 +1,13 @@
 #![allow(dead_code)]
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::thread;
 use crate::decode::JsManager;
 use crate::load::{load_config, store_config, State};
 use crate::man::data::{DataError, DownloadDataCache, DownloadResponse};
-use crate::man::mqtt::MessageProcessor;
 use crate::man::redis_client::{RedisClient, RedisRecv};
-use crate::man::{DecodeManager, DownlinkManager, Id, MQ};
-use crate::service::custom_gateway::start_process_snap;
-use common_define::event::DeviceEvent;
+use crate::man::{DecodeManager, Id, MQ};
 use once_cell::sync::Lazy;
-use tracing::{error, info, warn};
+use tracing::warn;
 use crate::man::influxdb::InfluxError;
-use crate::mqtt::mqtt_auth_fn;
-use crate::protocol::mqtt::{Broker, ConnectionSettings, ListenConfig, MqttConfig, RouterConfig, TlsConfig};
 
 pub(crate) mod decode;
 pub(crate) mod load;

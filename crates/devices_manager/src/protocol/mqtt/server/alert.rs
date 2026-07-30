@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 
@@ -77,7 +77,7 @@ pub mod alert {
 }
 
 pub use alert::*;
-use crate::protocol::mqtt::server::router::{RouterConfig, Strategy};
+use crate::protocol::mqtt::server::router::RouterConfig;
 
 pub struct AlertLog {
     pub _config: RouterConfig,

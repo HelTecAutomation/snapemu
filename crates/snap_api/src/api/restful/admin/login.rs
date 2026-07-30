@@ -90,7 +90,7 @@ async fn login(
     };
     let config = load_config();
     let jwt_key: Hmac<Sha256> = Hmac::new_from_slice(config.jwt_key.as_bytes())
-        .map_err(|err| ApiError::User("jwt_key length is error".into()))?;
+        .map_err(|_| ApiError::User("jwt_key length is error".into()))?;
     let token_str = claims.sign_with_key(&jwt_key).unwrap();
     Ok(JwtBody { token: token_str }.into())
 }

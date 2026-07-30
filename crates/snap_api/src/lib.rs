@@ -8,9 +8,7 @@ use axum::response::Response;
 
 use axum::{http, middleware, Extension, Router};
 use common_define::db::{DeviceDataColumn, DeviceDataEntity, SnapProductInfoEntity};
-use common_define::event::DeviceEvent;
 use deadpool::managed::PoolConfig;
-use futures_util::StreamExt;
 use once_cell::sync::Lazy;
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use snap_config::SnapConfig;
@@ -36,7 +34,7 @@ pub mod gw_conf;
 
 use crate::cache::ProductNameCache;
 use crate::load::{load_config, load_db, load_tsdb, store_config};
-use crate::man::{NodeEventManager, RedisClient, RedisRecv};
+use crate::man::{NodeEventManager, RedisClient};
 use crate::service::user::UserLang;
 pub use local_key::*;
 use migration::MigratorTrait;

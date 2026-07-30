@@ -1,87 +1,75 @@
 use crate::man::data::DownloadData;
 use crate::man::lora::LoRaNodeManager;
-use crate::man::mqtt::MqPublisher;
-use crate::man::redis_client::{RedisClient, RedisRecv};
+use crate::man::redis_client::RedisClient;
 use crate::protocol::snap::DownJson;
 use crate::{DeviceError, DeviceResult, GLOBAL_STATE};
 use base64::Engine;
 use common_define::event::DownloadMessage;
-use common_define::ClientId;
 use device_info::snap::SnapDeviceInfo;
-use redis::Msg;
 use tokio::sync::mpsc;
-use tokio_stream::StreamExt;
-use tracing::{info, warn};
+use tracing::info;
+
+pub struct DownlinkRequest {
+    pub message: DownloadMessage,
+    pub response_id: Option<u64>,
+}
 
 pub struct DownlinkManager {
-    recv: mpsc::Receiver<DownloadMessage>,
+    recv: mpsc::Receiver<DownlinkRequest>,
 }
 impl DownlinkManager {
-    pub fn new(recv: mpsc::Receiver<DownloadMessage>) -> DownlinkManager {
+    pub fn new(recv: mpsc::Receiver<DownlinkRequest>) -> DownlinkManager {
         DownlinkManager { recv }
     }
 
     pub async fn start_downlink(&mut self) {
-        loop {
-            while let Some(msg) = self.recv.recv().await {
-                match Self::process_downlink(msg).await {
-                    Ok(_) => {}
-                    Err(e) => {
-                        warn!("Error processing downlink: {}", e);
-                    }
+        while let Some(msg) = self.recv.recv().await {
+            match Self::process_downlink(msg).await {
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!("Error processing downlink: {}", e);
                 }
             }
         }
     }
 
-    async fn process_downlink(down: DownloadMessage) -> DeviceResult {
+    async fn process_downlink(request: DownlinkRequest) -> DeviceResult {
+        let DownlinkRequest { message: down, response_id } = request;
         if let Some(s) = LoRaNodeManager::get_node_by_eui(down.eui).await? {
             let data =
                 base64::engine::general_purpose::STANDARD.decode(down.data.as_bytes())?;
             info!("{}, down message", down.eui);
-            tokio::spawn(async move {
-                if let Err(e) = s
-                    .dispatch_task_now(DownloadData::new_data_with_id(
-                        data,
-                        1,
-                        down.port,
-                    ))
-                    .await
-                {
-                    info!(device = down.eui.to_string(), "forward error: {}", e);
-                }
-            });
+            let mut task = DownloadData::new_data_with_id(data, 1, down.port);
+            task.response_id = response_id;
+            s.dispatch_task_now(task).await?;
             return Ok(());
         }
         let mut conn = RedisClient::get_client().get_multiplexed_conn().await?;
 
-        if let Some(snap) = SnapDeviceInfo::load(down.eui, &mut conn).await? {
-            if let Some(down_link) = snap.down {
-                if snap.freq.is_none() {
-                    return Err(DeviceError::Device("snap device not found freq".to_string()));
-                }
-                match crate::protocol::snap::DownloadData::new_with_eui(down.eui)
-                    .set_ack()
-                    .set_counter((snap.up_count + 1) as u16)
-                    .encode_payload(&[], &snap.key)
-                {
-                    Ok(o) => {
-                        let j = DownJson {
-                            token: rand::random(),
-                            freq: snap.freq.unwrap(),
-                            data: o,
-                        };
-                        let s = serde_json::to_string(&j)?;
-                        // if let Err(e) = GLOBAL_STATE.mq.publish(down_link, s).await {
-                        //     warn!("failed to publish down: {}", e);
-                        // }
-                    }
-                    Err(e) => {
-                        warn!("failed to encode ack: {:?}", e);
-                    }
-                }
-            }
-        }
+        let snap = SnapDeviceInfo::load(down.eui, &mut conn)
+            .await?
+            .ok_or_else(|| DeviceError::Device("downlink device not found".to_string()))?;
+        let down_link = snap.down.ok_or_else(|| {
+            DeviceError::Device("snap device downlink topic not found".to_string())
+        })?;
+        let freq = snap
+            .freq
+            .ok_or_else(|| DeviceError::Device("snap device frequency not found".to_string()))?;
+        let data = base64::engine::general_purpose::STANDARD.decode(down.data.as_bytes())?;
+        let down_count = SnapDeviceInfo::reserve_down_count(down.eui, &mut conn).await?;
+        let encoded = crate::protocol::snap::DownloadData::new_with_eui(down.eui)
+            .set_port(down.port)
+            .set_counter(down_count)
+            .encode_payload(&data, &snap.key)
+            .map_err(|error| {
+                DeviceError::Data(format!("failed to encode Snap downlink: {error:?}"))
+            })?;
+        let payload =
+            serde_json::to_string(&DownJson { token: rand::random(), freq, data: encoded })?;
+        GLOBAL_STATE
+            .mq
+            .publish(crate::integration::mqtt::MqttMessage::new(payload, down_link))
+            .await?;
         Ok(())
     }
 }

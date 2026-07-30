@@ -3,7 +3,6 @@ use crate::{decode, protocol::lora::payload::LoRaPayload};
 use bytes::Bytes;
 use common_define::db::Eui;
 use common_define::decode::DecodeDataType;
-use common_define::ClientId;
 use derive_new::new;
 use lorawan::parser::DataHeader;
 use std::collections::{HashMap, VecDeque};
@@ -269,7 +268,7 @@ impl<'a> LoRaIOFormater<'a> {
     pub(crate) fn new(payload: &'a [u8]) -> LoRaIOFormater<'a> {
         Self { payload }
     }
-    pub(crate) fn format(&self) -> Result<IOComamd, DataError> {
+    pub(crate) fn format(&self) -> Result<IOComamd<'_>, DataError> {
         tracing::info!("command {:?}", self.payload);
         let command_type = self.payload.first().ok_or(DataError::from("not found command"))?;
         match command_type {
@@ -293,7 +292,7 @@ impl<'a> LoRaPayloadFormater<'a> {
     pub(crate) fn new(header: &'a LoRaPayload, payload: &'a [u8]) -> LoRaPayloadFormater<'a> {
         Self { header, payload }
     }
-    pub(crate) fn format(&self) -> Result<LoRaPayloadType, DataError> {
+    pub(crate) fn format(&self) -> Result<LoRaPayloadType<'_>, DataError> {
         let port = self.header.f_port().ok_or("Not foun port".to_string())?;
         match port {
             2 => {
@@ -484,6 +483,7 @@ impl CommandBuilder for UpdateTimerBuilder {
 pub struct DownloadData {
     pub port: u8,
     pub up_count: Option<u32>,
+    pub response_id: Option<u64>,
     pub bytes: Bytes,
     pub id: u32,
 }
@@ -491,11 +491,11 @@ pub struct DownloadData {
 impl DownloadData {
     pub(crate) fn new_io<T: CommandBuilder>(command: T) -> Self {
         let bytes = command.data();
-        Self { id: 0, up_count: None, port: 3, bytes }
+        Self { id: 0, up_count: None, response_id: None, port: 3, bytes }
     }
     pub(crate) fn new_data<D: Into<Bytes>>(data: D) -> Self {
         let bytes = data.into();
-        Self { id: 0, up_count: None, bytes, port: 2 }
+        Self { id: 0, up_count: None, response_id: None, bytes, port: 2 }
     }
     pub(crate) fn new_data_with_id<D: Into<Bytes>>(
         data: D,
@@ -503,7 +503,7 @@ impl DownloadData {
         port: u8,
     ) -> Self {
         let bytes = data.into();
-        Self { id, up_count: None, bytes, port }
+        Self { id, up_count: None, response_id: None, bytes, port }
     }
 }
 
@@ -569,7 +569,15 @@ impl DownloadDataCache {
 
 #[derive(Default)]
 pub struct DownloadResponse {
-    data: Mutex<HashMap<Eui, tokio::sync::oneshot::Sender<(Vec<u8>, u8)>>>,
+    data: Mutex<HashMap<Eui, DownloadResponseWaiter>>,
+}
+
+type DownloadResponsePayload = (Vec<u8>, u8);
+
+struct DownloadResponseWaiter {
+    id: u64,
+    sender: tokio::sync::oneshot::Sender<DownloadResponsePayload>,
+    active: bool,
 }
 
 impl DownloadResponse {
@@ -578,18 +586,94 @@ impl DownloadResponse {
         d.get(&eui).is_some()
     }
 
-    pub fn get(&self, eui: Eui) -> Option<tokio::sync::oneshot::Sender<(Vec<u8>, u8)>> {
+    pub fn get(&self, eui: Eui) -> Option<tokio::sync::oneshot::Sender<DownloadResponsePayload>> {
         let mut d = self.data.lock().unwrap();
-        d.remove(&eui)
+        if d.get(&eui).is_some_and(|waiter| waiter.active) {
+            d.remove(&eui).map(|waiter| waiter.sender)
+        } else {
+            None
+        }
     }
 
-    pub fn add(&self, eui: Eui) -> Option<tokio::sync::oneshot::Receiver<(Vec<u8>, u8)>> {
-        if self.has(eui) {
-            return None
+    pub fn activate(&self, eui: Eui, id: u64) -> bool {
+        let mut d = self.data.lock().unwrap();
+        if let Some(waiter) = d.get_mut(&eui).filter(|waiter| waiter.id == id) {
+            waiter.active = true;
+            true
+        } else {
+            false
         }
+    }
+
+    pub fn remove(&self, eui: Eui, id: u64) {
+        let mut data = self.data.lock().unwrap();
+        if data.get(&eui).is_some_and(|waiter| waiter.id == id) {
+            data.remove(&eui);
+        }
+    }
+
+    pub fn add(
+        &self,
+        eui: Eui,
+    ) -> Option<(u64, tokio::sync::oneshot::Receiver<DownloadResponsePayload>)> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let mut d = self.data.lock().unwrap();
-        d.insert(eui, tx);
-        Some(rx)
+        if d.contains_key(&eui) {
+            return None;
+        }
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        d.insert(eui, DownloadResponseWaiter { id, sender: tx, active: false });
+        Some((id, rx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DownloadResponse;
+    use common_define::db::Eui;
+    use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn download_response_registers_only_one_waiter_per_device() {
+        let responses = Arc::new(DownloadResponse::default());
+        let barrier = Arc::new(Barrier::new(3));
+        let first_responses = Arc::clone(&responses);
+        let first_barrier = Arc::clone(&barrier);
+        let second_responses = Arc::clone(&responses);
+        let second_barrier = Arc::clone(&barrier);
+
+        let (first, second) = std::thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                first_barrier.wait();
+                first_responses.add(Eui(1)).map(|(id, _)| id)
+            });
+            let second = scope.spawn(move || {
+                second_barrier.wait();
+                second_responses.add(Eui(1)).map(|(id, _)| id)
+            });
+            barrier.wait();
+            (first.join().unwrap(), second.join().unwrap())
+        });
+
+        assert_ne!(first.is_some(), second.is_some());
+        let id = first.or(second).unwrap();
+        assert!(responses.get(Eui(1)).is_none());
+        assert!(!responses.activate(Eui(1), id.wrapping_add(1)));
+        assert!(responses.activate(Eui(1), id));
+        assert!(responses.get(Eui(1)).is_some());
+    }
+
+    #[test]
+    fn stale_generation_cannot_activate_or_remove_new_waiter() {
+        let responses = DownloadResponse::default();
+        let (first_id, _first_rx) = responses.add(Eui(1)).unwrap();
+        responses.remove(Eui(1), first_id);
+
+        let (second_id, _second_rx) = responses.add(Eui(1)).unwrap();
+        assert!(!responses.activate(Eui(1), first_id));
+        responses.remove(Eui(1), first_id);
+        assert!(responses.has(Eui(1)));
+        assert!(responses.activate(Eui(1), second_id));
+        assert!(responses.get(Eui(1)).is_some());
     }
 }

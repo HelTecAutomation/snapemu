@@ -5,7 +5,6 @@ use base64::Engine;
 use common_define::db::Eui;
 use derive_new::new;
 use tokio::sync::mpsc;
-use tracing::warn;
 
 pub mod message {
     use common_define::db::Eui;
@@ -50,13 +49,12 @@ impl MqttDownload {
         let p = base64::engine::general_purpose::STANDARD.encode(status);
         let status = ForwardStatus::new(message_id, eui, &p);
         let status = serde_json::to_vec(&status)?.into();
-        let _ = self
-            .conn
+        self.conn
             .send(MqttMessage::new(format!("device/{}/forward_status", eui), status))
             .await
-            .map_err(|e| {
-                warn!("Failed to send forward status to Mqtt: {}", e);
-            });
+            .map_err(|_| {
+                crate::DeviceError::Connect("MQTT processor is unavailable".to_string())
+            })?;
         Ok(())
     }
 
@@ -64,13 +62,12 @@ impl MqttDownload {
         let p = base64::engine::general_purpose::STANDARD.encode(raw);
         let data = RawData::new(port, &p);
         let data = serde_json::to_vec(&data)?.into();
-        let _ = self
-            .conn
+        self.conn
             .send(MqttMessage::new(format!("device/{}/forward_status", eui), data))
             .await
-            .map_err(|e| {
-                warn!("Failed to send forward status to Mqtt: {}", e);
-            });
+            .map_err(|_| {
+                crate::DeviceError::Connect("MQTT processor is unavailable".to_string())
+            })?;
         Ok(())
     }
 }

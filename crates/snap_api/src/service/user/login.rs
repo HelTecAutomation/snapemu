@@ -1,7 +1,7 @@
 use crate::error::{ApiError, ApiResult};
 use crate::man::UserManager;
 use crate::service::device::group::{DeviceGroupService, ReqDeviceGroup};
-use crate::service::user::{Token, UserLang, UserService};
+use crate::service::user::{Token, UserService};
 use crate::{run_with_user, tt, AppState};
 use common_define::Id;
 use serde::{Deserialize, Serialize};
@@ -42,7 +42,6 @@ pub(crate) struct TokenTime {
 
 impl UserService {
     pub(crate) async fn local_login(
-        lang: UserLang,
         req_user: LoginUser,
         state: &AppState,
     ) -> ApiResult<Token> {
@@ -75,7 +74,6 @@ impl UserService {
     }
 
     pub(crate) async fn login(
-        lang: UserLang,
         req_user: LoginUser,
         state: &AppState,
     ) -> ApiResult<Token> {
@@ -133,7 +131,7 @@ impl UserService {
                 refresh_token: token.refresh_token,
             });
         }
-        Self::local_login(lang, req_user, state).await
+        Self::local_login(req_user, state).await
     }
     pub(crate) async fn token_login<R: redis::aio::ConnectionLike + redis::AsyncCommands>(
         token: &str,

@@ -1,8 +1,5 @@
-use chrono::Utc;
-use influxdb2::models::data_point::DataPointError;
-use influxdb2::models::DataPoint;
 use crate::decode::DecodeData;
-use crate::Id;
+use influxdb2::models::data_point::DataPointError;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default, PartialEq, Eq)]
 #[serde(transparent)]

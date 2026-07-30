@@ -7,7 +7,7 @@ use tokio::time::error::Elapsed;
 use tracing::log::trace;
 use tracing::Span;
 use crate::protocol::mqtt::ConnectionId;
-use crate::protocol::mqtt::server::{network, Event, MqttAuth, Notification, Packet};
+use crate::protocol::mqtt::server::{network, Event, Notification, Packet};
 use crate::protocol::mqtt::server::local::{LinkBuilder, LinkError, LinkRx, LinkTx};
 use crate::protocol::mqtt::server::network::Network;
 use crate::protocol::mqtt::version::{Connect, Protocol};

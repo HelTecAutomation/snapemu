@@ -467,10 +467,17 @@ async fn put_device_info(
                 None => None,
             };
             if let Some(key) = key {
-                let redis = &mut state.redis.get().await?;
-                SnapDeviceInfo::update_by_eui(device.eui, SnapDeviceInfo::key(), &key, redis)
-                    .await?;
                 snap.key = ActiveValue::Set(key);
+                snap.update(&state.db).await?;
+                let redis = &mut state.redis.get().await?;
+                if let Err(error) =
+                    SnapDeviceInfo::update_by_eui(device.eui, SnapDeviceInfo::key(), &key, redis)
+                        .await
+                {
+                    // A cache miss reloads the authoritative key from PostgreSQL.
+                    let _ = SnapDeviceInfo::unregister(device.eui, redis).await;
+                    return Err(error.into());
+                }
             }
         }
     }

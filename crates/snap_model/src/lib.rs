@@ -1,7 +1,6 @@
 use common_define::lora::ValueType;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::fs;
 
 #[derive(Deserialize, Debug)]
 pub struct ModelRoot {
@@ -21,7 +20,7 @@ pub struct Model {
     #[serde(rename = "sensorID")]
     sensor_id: u32,
     #[serde(rename = "sensorName")]
-    sensor_name: String,
+    _sensor_name: String,
     packages: Vec<ModelPackage>,
 }
 
@@ -147,7 +146,7 @@ pub fn load_model_file(path: Option<&str>) -> ModelMap {
 }
 
 impl ModelSource for ModelMap {
-    fn get_data_name(&self, data_id: u32) -> DataMap {
+    fn get_data_name(&self, data_id: u32) -> DataMap<'_> {
         if let Some(m) = self.map.get(&data_id) {
             return DataMap {
                 unit: m.unit,
@@ -170,7 +169,7 @@ impl ModelSource for ModelMap {
 }
 
 impl<T: ModelSource> ModelSource for &T {
-    fn get_data_name(&self, data_id: u32) -> DataMap {
+    fn get_data_name(&self, data_id: u32) -> DataMap<'_> {
         (*self).get_data_name(data_id)
     }
 }
@@ -209,5 +208,50 @@ impl DataName<'_> {
 }
 
 pub trait ModelSource {
-    fn get_data_name(&self, data_id: u32) -> DataMap;
+    fn get_data_name(&self, data_id: u32) -> DataMap<'_>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ModelRoot;
+
+    const MODEL_JSON: &str = r#"
+        {
+            "defaultModel": {
+                "unit": "unknown",
+                "name": { "zh": "unknown", "en": "unknown" }
+            },
+            "models": [{
+                "sensorID": 1,
+                "sensorName": "temperature",
+                "packages": [{
+                    "id": 1,
+                    "unit": "C",
+                    "type": "F32",
+                    "name": { "zh": "temperature", "en": "temperature" }
+                }]
+            }]
+        }
+    "#;
+
+    fn deserialize_model(source: &str) -> Result<ModelRoot, config::ConfigError> {
+        config::Config::builder()
+            .add_source(config::File::from_str(source, config::FileFormat::Json))
+            .build()?
+            .try_deserialize()
+    }
+
+    #[test]
+    fn model_with_sensor_name_deserializes() {
+        let root = deserialize_model(MODEL_JSON).unwrap();
+
+        assert_eq!(root.models[0]._sensor_name, "temperature");
+    }
+
+    #[test]
+    fn model_without_sensor_name_is_rejected() {
+        let source = MODEL_JSON.replace(r#""sensorName": "temperature","#, "");
+
+        assert!(deserialize_model(&source).is_err());
+    }
 }

@@ -1,6 +1,6 @@
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 use crate::service::integration::IntegrationService;
-use crate::{tt, CurrentUser};
+use crate::CurrentUser;
 use common_define::db::{
     SnapIntegrationMqttActiveModel, SnapIntegrationMqttColumn, SnapIntegrationMqttEntity,
 };
