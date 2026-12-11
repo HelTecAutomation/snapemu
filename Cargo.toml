@@ -1,29 +1,29 @@
 [workspace]
 resolver = "2"
 members = [
-    "devices_manager",
-    "snap_api",
-    "snap_model",
-    "utils",
-    "common_define",
-    "snap_config",
-    "snap_i18n",
-    "device_info",
-    "migration",
-    "hash_name",
-    "snap_proto"
+    "crates/devices_manager",
+    "crates/snap_api",
+    "crates/snap_model",
+    "crates/utils",
+    "crates/common_define",
+    "crates/snap_config",
+    "crates/snap_i18n",
+    "crates/device_info",
+    "crates/migration",
+    "crates/hash_name",
+    "crates/snap_proto"
 ]
 
 [workspace.dependencies]
-snap_config = { path = "./snap_config" }
-device_info = { path = "./device_info" }
-snap_model = { path = "./snap_model" }
-snap_proto = { path = "./snap_proto" }
-snap_i18n = { path = "./snap_i18n" }
-utils = { path = "./utils" }
-common_define = { path = "./common_define" }
-migration = { path = "./migration" }
-hash_name = { path = "./hash_name" }
+snap_config = { path = "./crates/snap_config" }
+device_info = { path = "./crates/device_info" }
+snap_model = { path = "./crates/snap_model" }
+snap_proto = { path = "./crates/snap_proto" }
+snap_i18n = { path = "./crates/snap_i18n" }
+utils = { path = "./crates/utils" }
+common_define = { path = "./crates/common_define" }
+migration = { path = "./crates/migration" }
+hash_name = { path = "./crates/hash_name" }
 accept-language = "3.1.0"
 aes = "0.8.4"
 arc-swap = "1.7.1"
@@ -54,6 +54,7 @@ generic-array = "0.14"
 deadpool = "0.12.1"
 deadpool-redis = "0.16.0"
 jwt = "0.16.0"
+jsonwebtoken = { version = "9.3.1", default-features = false }
 hex = "0.4"
 hmac-sha1 = "0.2"
 language-tags = "0.3.2"
@@ -76,7 +77,6 @@ redis = "0.26.1"
 redis-derive = "0.1"
 redis-macros = "0.4.0"
 reqwest = { version = "0.11", default-features = false, features = [ "rustls-tls-native-roots"] }
-rsa = "0.9"
 rust-i18n = "3.0.1"
 rust-embed = "8"
 itertools = "0.13.0"
@@ -92,14 +92,13 @@ slab = "0.4.9"
 socket2 = "0.5.6"
 serde = "1"
 serde_json = "1"
-serde_repr = "0.1.19"
 hmac = "0.12.1"
 sha2 = "0.10"
 sha1 = "0.10"
 strum = "0.25"
 strum_macros = "0.25"
-sea-orm = "1.0.1"
-sea-orm-migration = "1.0.1"
+sea-orm = "1.1.20"
+sea-orm-migration = "1.1.20"
 
 tap = "1"
 tokio = "1.35.1"
@@ -119,4 +118,3 @@ utoipa-axum = { version = "0.1.2" }
 tonic = "0.13.1"
 prost = "0.13.5"
 tonic-build = "0.13.1"
-
