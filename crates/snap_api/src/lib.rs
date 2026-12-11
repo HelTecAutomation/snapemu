@@ -191,7 +191,16 @@ pub async fn run(config_path: String, env_prefix: String) {
         .layer(middleware::from_fn(accept_language))
         .with_state(state);
     let app = if config.api.tracing {
-        let trace = TraceLayer::new_for_http();
+        // OIDC callbacks carry authorization codes and state in the query string.
+        // Record only the path so tracing never leaks those values.
+        let trace =
+            TraceLayer::new_for_http().make_span_with(|request: &Request<axum::body::Body>| {
+                tracing::info_span!(
+                    "http_request",
+                    method = %request.method(),
+                    path = %request.uri().path(),
+                )
+            });
         app.layer(trace)
     } else {
         app

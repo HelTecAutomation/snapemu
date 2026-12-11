@@ -13,7 +13,7 @@ use once_cell::sync::Lazy;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tracing::log::debug;
-use tracing::{info, warn};
+use tracing::warn;
 
 #[derive(Clone, PartialEq, Copy)]
 pub enum UserLang {
@@ -83,10 +83,7 @@ impl<S> FromRequestParts<S> for AuthorizationToken {
                 let format = token.split_once("Bearer ");
                 match format {
                     None => Err(ApiError::User("`Authorization` start with Bearer".into())),
-                    Some((_, auth)) => {
-                        info!("auth: {}", auth);
-                        Ok(Self(auth.into()))
-                    }
+                    Some((_, auth)) => Ok(Self(auth.into())),
                 }
             }
             None => Err(ApiError::User("Not Found Authorization".into())),
@@ -133,7 +130,12 @@ pub(crate) async fn auth(
                     }
                 }
             }
-            debug!("request user id: {}, username: {}, path: {}", user.id, user.name, req.uri().path_and_query().map(|x| x.as_str()).unwrap_or_default());
+            debug!(
+                "request user id: {}, username: {}, path: {}",
+                user.id,
+                user.name,
+                req.uri().path()
+            );
             Ok(run_with_user(user.id, user.name, next.run(req)).await)
         }
         Err(e) => Ok(e.into_response()),
@@ -147,7 +149,6 @@ async fn authorize_current_user(auth_token: &str) -> ApiResult<RedisToken> {
     match format {
         None => Err(ApiError::Access(tt!("messages.user.login.auth_begin"))),
         Some((_, auth)) => {
-            debug!("auth: {}", auth);
             let mut s = RedisClient::get_client().get().await?;
             Ok(UserService::token_login(auth, &mut s).await?)
         }

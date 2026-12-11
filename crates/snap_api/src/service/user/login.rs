@@ -1,4 +1,5 @@
 use crate::error::{ApiError, ApiResult};
+use crate::load::load_config;
 use crate::man::UserManager;
 use crate::service::device::group::{DeviceGroupService, ReqDeviceGroup};
 use crate::service::user::{Token, UserService};
@@ -40,6 +41,10 @@ pub(crate) struct TokenTime {
     expires: i64,
 }
 
+pub(crate) fn oidc_only() -> bool {
+    load_config().api.oidc_only
+}
+
 impl UserService {
     pub(crate) async fn local_login(
         req_user: LoginUser,
@@ -77,6 +82,9 @@ impl UserService {
         req_user: LoginUser,
         state: &AppState,
     ) -> ApiResult<Token> {
+        if oidc_only() {
+            return Err(ApiError::Auth(tt!("messages.user.oidc.password_operations_disabled")));
+        }
         let user_manager = UserManager::load_from_config()?;
         if let Some(user_manager) = user_manager {
             let auth_user = user_manager

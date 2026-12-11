@@ -312,3 +312,25 @@ messages.device.decode:
     en: "脚本删除失败"
     zh: "脚本删除失败"
     
+messages.user.oidc:
+  not_enabled:
+    en: "OIDC sign-in is not enabled"
+    zh: "OIDC 登录尚未启用"
+  login_failed:
+    en: "OIDC sign-in could not be completed. Please try again"
+    zh: "OIDC 登录失败，请重试"
+  expired:
+    en: "OIDC login expired or was already used"
+    zh: "OIDC 登录已过期或已使用"
+  account_unavailable:
+    en: "The linked SnapEmu account is unavailable"
+    zh: "关联的 SnapEmu 账号不可用"
+  email_conflict:
+    en: "A SnapEmu account already uses this email; link the account explicitly before signing in"
+    zh: "该邮箱已关联 SnapEmu 账号，请先显式关联账号后再登录"
+  username_conflict:
+    en: "Could not provision a unique SnapEmu username"
+    zh: "无法创建唯一的 SnapEmu 用户名"
+  password_operations_disabled:
+    en: "Password-based account operations are disabled; use OIDC"
+    zh: "密码登录及账号操作已禁用，请使用 OIDC 登录"

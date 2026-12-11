@@ -54,6 +54,7 @@ generic-array = "0.14"
 deadpool = "0.12.1"
 deadpool-redis = "0.16.0"
 jwt = "0.16.0"
+jsonwebtoken = { version = "9.3.1", default-features = false }
 hex = "0.4"
 hmac-sha1 = "0.2"
 language-tags = "0.3.2"

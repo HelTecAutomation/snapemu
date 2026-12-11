@@ -19,6 +19,7 @@ arc-swap.workspace = true
 clap = { workspace = true, features = [ "derive", "env" ] }
 sea-orm = { workspace = true, features = [ "sqlx-postgres", "runtime-tokio-rustls", "macros", "debug-print" ] }
 jwt.workspace = true
+jsonwebtoken.workspace = true
 tokio = { workspace = true, features = ["full"]}
 tokio-stream = { workspace = true, features = ["sync"]}
 serde = { workspace = true, features = ["derive"] }

@@ -35,6 +35,8 @@ impl Default for AppConfig {
                 oss: None,
                 email: None,
                 model: None,
+                oidc: None,
+                oidc_only: false,
                 web_url: "".to_string(),
                 mqtt_salt: "".to_string(),
                 openapi: false,
@@ -87,6 +89,48 @@ pub struct ModelConfig {
     pub path: String,
 }
 
+#[derive(Clone, Deserialize)]
+pub struct OidcConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Stable identifier stored as `oidc:{key}` in `snap_users_tripartite.platform`.
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub issuer: String,
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+    #[serde(default)]
+    pub redirect_uri: String,
+    /// Optional absolute frontend login URI used after the OIDC callback.
+    #[serde(default)]
+    pub frontend_redirect_uri: Option<String>,
+    #[serde(default = "_default_oidc_scopes")]
+    pub scopes: Vec<String>,
+}
+
+impl std::fmt::Debug for OidcConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("OidcConfig")
+            .field("enabled", &self.enabled)
+            .field("key", &self.key)
+            .field("issuer", &self.issuer)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &self.client_secret.as_ref().map(|_| "[REDACTED]"))
+            .field("redirect_uri", &self.redirect_uri)
+            .field("frontend_redirect_uri", &self.frontend_redirect_uri)
+            .field("scopes", &self.scopes)
+            .finish()
+    }
+}
+
+fn _default_oidc_scopes() -> Vec<String> {
+    vec!["openid".to_string(), "profile".to_string(), "email".to_string()]
+}
+
 fn _default_email_port() -> u32 {
     465
 }
@@ -101,6 +145,12 @@ pub struct ApiConfig {
     pub email: Option<EmailConfig>,
     #[serde(default)]
     pub model: Option<ModelConfig>,
+    /// Optional external OpenID Connect provider. Disabled when omitted.
+    #[serde(default)]
+    pub oidc: Option<OidcConfig>,
+    /// Disable password login, registration, and password reset (OIDC must be enabled).
+    #[serde(default)]
+    pub oidc_only: bool,
     #[serde(default)]
     pub web_url: String,
     #[serde(default)]
@@ -177,4 +227,86 @@ pub async fn load_db() -> sea_orm::DatabaseConnection {
     option.max_connections(count as _);
     option.sqlx_logging(false);
     sea_orm::Database::connect(option).await.unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ApiConfig, OidcConfig};
+
+    #[test]
+    fn oidc_configuration_defaults_and_secret_debug_redaction() {
+        let oidc: OidcConfig = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "key": "test-provider",
+            "issuer": "https://identity.example",
+            "client_id": "snapemu",
+            "client_secret": "never-print-this",
+            "redirect_uri": "https://api.example/api/v1/user/oidc/callback"
+        }))
+        .expect("OIDC config deserializes");
+        assert_eq!(oidc.scopes, ["openid", "profile", "email"]);
+        assert!(!format!("{oidc:?}").contains("never-print-this"));
+
+        let api: ApiConfig = serde_json::from_value(serde_json::json!({
+            "oidc": { "enabled": true },
+            "oidc_only": true
+        }))
+        .expect("API OIDC settings deserialize");
+        assert!(api.oidc.as_ref().is_some_and(|config| config.enabled));
+        assert!(api.oidc_only);
+
+        let defaults: ApiConfig =
+            serde_json::from_value(serde_json::json!({})).expect("API defaults deserialize");
+        assert!(defaults.oidc.is_none());
+        assert!(!defaults.oidc_only);
+    }
+
+    #[test]
+    fn oidc_configuration_loads_from_file() {
+        let path = std::env::temp_dir()
+            .join(format!("snapemu-oidc-config-{}.yaml", uuid::Uuid::new_v4().simple()));
+        std::fs::write(
+            &path,
+            r#"
+jwt_key: test-key
+db: {}
+redis: {}
+api:
+  oidc_only: true
+  oidc:
+    enabled: true
+    key: test-provider
+    issuer: https://identity.example
+    client_id: snapemu
+    redirect_uri: https://api.example/api/v1/user/oidc/callback
+"#,
+        )
+        .expect("temporary config file is written");
+        let config: crate::load::AppConfig = snap_config::SnapConfig::builder()
+            .add_file(path.to_str().expect("config path is valid UTF-8"))
+            .env_prefix(&format!("SNAPEMU_OIDC_FILE_TEST_{}", uuid::Uuid::new_v4().simple()))
+            .build()
+            .expect("file config builds")
+            .into_local_config()
+            .expect("app config deserializes from file");
+        std::fs::remove_file(path).expect("temporary config file is removed");
+        assert!(config.api.oidc_only);
+        assert!(config.api.oidc.as_ref().is_some_and(|oidc| oidc.enabled));
+    }
+
+    #[test]
+    fn oidc_only_can_be_overridden_by_environment() {
+        let prefix = format!("SNAPEMU_OIDC_TEST_{}", uuid::Uuid::new_v4().simple());
+        let variable = format!("{prefix}_oidc_only");
+        // SAFETY: the unique test-only variable avoids racing with other tests or runtime config.
+        unsafe { std::env::set_var(&variable, "true") };
+        let config: ApiConfig = snap_config::SnapConfig::builder()
+            .env_prefix(&prefix)
+            .build()
+            .expect("environment config builds")
+            .into_local_config()
+            .expect("API config deserializes from environment");
+        unsafe { std::env::remove_var(&variable) };
+        assert!(config.oidc_only);
+    }
 }
