@@ -114,7 +114,7 @@ jobs:
           EOF
       - name: Build and push manager Docker image
         id: build-and-push
-        uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
+        uses: docker/build-push-action@v6
         with:
           platforms: linux/amd64,linux/arm64/v8
           context: .
@@ -126,7 +126,7 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Build and push api Docker image
         id: build-and-push-api
-        uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
+        uses: docker/build-push-action@v6
         with:
           platforms: linux/amd64,linux/arm64/v8
           context: .
@@ -138,10 +138,12 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Build and push manager Docker image
         id: aliyun-build-and-push
-        uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
+        uses: docker/build-push-action@v6
         with:
           platforms: linux/amd64,linux/arm64/v8
           context: .
+          provenance: false
+          sbom: false
           target: manager
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.aliyun-meta-manager.outputs.tags }}
@@ -150,9 +152,11 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Build and push api Docker image
         id: aliyun-build-and-push-api
-        uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
+        uses: docker/build-push-action@v6
         with:
           platforms: linux/amd64,linux/arm64/v8
+          provenance: false
+          sbom: false
           context: .
           target: api
           push: ${{ github.event_name != 'pull_request' }}
